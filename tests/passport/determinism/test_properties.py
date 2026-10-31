@@ -110,7 +110,9 @@ def test_missing_backend_coverage_never_eligible(full_backend, monkeypatch):
             assert not result.eligible_for_draft and result.coverage == "INCOMPLETE"
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="verdict.assess: supported V-STEER has no evaluator yet can yield CLEAN/COMPLETE; add not_evaluable gap until implemented; reported to M3 in README.md")
+# Gap closed by M3 (d5549db): the steering/client-switch/output-inject evaluators
+# now exist, so a required rule without triggering evidence fails closed as this
+# asserts. The former strict-xfail (M2's "reported to M3") is removed on merge.
 @pytest.mark.parametrize("rule", ["V-STEER", "V-CLIENT-SWITCH", "V-OUTPUT-INJECT"])
 def test_required_rule_without_evaluator_fails_closed(full_backend, rule):
     result = clean(b._env(required_rules=[rule]), full_backend)

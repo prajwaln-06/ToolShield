@@ -210,13 +210,16 @@ for line in sys.stdin:
 
 
 @pytest.mark.docker
+# Explicit short ids: the oversized payload's repr would otherwise become the
+# test nodeid and overflow Windows' 32767-char PYTEST_CURRENT_TEST env var in
+# teardown. Logic unchanged.
 @pytest.mark.parametrize('payload', [
     'not-json\n',
     '{"jsonrpc":"2.0","id":1,"id":2,"result":{}}\n',
     '{"jsonrpc":"2.0","id":true,"result":{}}\n',
     '{"jsonrpc":"2.0","id":1,"result":{}}',
     'x' * 70000 + '\n',
-])
+], ids=['not-json', 'duplicate-id', 'noninteger-id', 'no-newline', 'oversized-line'])
 def test_malformed_or_partial_protocol_never_counts_complete(chamber, tmp_path, payload):
     body = 'import sys\nsys.stdin.readline()\nsys.stdout.write(' + repr(payload) + ')\nsys.stdout.flush()\n'
     r = chamber.detonate(make_spec(tmp_path, body=body),
