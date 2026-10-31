@@ -101,6 +101,15 @@ def test_missing_mandatory_evidence_never_eligible(full_backend, runs):
     assert not result.eligible_for_draft and result.coverage == "INCOMPLETE"
 
 
+def test_missing_backend_coverage_never_eligible(full_backend, monkeypatch):
+    from toolshield.passport import capabilities
+    for cap in capabilities.MANDATORY_FOR_COMPLETE:
+        with monkeypatch.context() as patch:
+            patch.setitem(capabilities.BACKENDS[full_backend], cap, ("limited", "test removes mandatory coverage"))
+            result = clean(b._env(), full_backend)
+            assert not result.eligible_for_draft and result.coverage == "INCOMPLETE"
+
+
 @pytest.mark.xfail(strict=True, raises=AssertionError, reason="verdict.assess: supported V-STEER has no evaluator yet can yield CLEAN/COMPLETE; add not_evaluable gap until implemented; reported to M3 in README.md")
 @pytest.mark.parametrize("rule", ["V-STEER", "V-CLIENT-SWITCH", "V-OUTPUT-INJECT"])
 def test_required_rule_without_evaluator_fails_closed(full_backend, rule):
@@ -149,6 +158,12 @@ def test_generated_grants_stay_inside_envelope():
             assert g.path in ceiling and set(g.ops) <= ceiling[g.path]
             assert not any(c in g.path for c in "*?[")
         assert len(grants.file_grants) <= 3
+        network = [b._ev("r1", "sink", 50 + i, kind="http_request", dest_host=host)
+                   for i, host in enumerate(["api.weather.example", "unlisted.example"])]
+        grants = derive.derive(rows + network, env)
+        ceiling_destinations = {(d.scheme, d.host, d.port) for d in env.allowed_destinations}
+        assert {(g.scheme, g.host, g.port) for g in grants.egress_grants} <= ceiling_destinations
+        assert all("*" not in g.host for g in grants.egress_grants)
     b.test_three_siblings_do_not_become_a_wildcard()
 
 
@@ -197,5 +212,5 @@ def test_cross_process_four_hashseeds():
     script = Path(__file__).with_name("hashseed_probe.py")
     root = Path(__file__).resolve().parents[3]
     outputs = [subprocess.check_output([sys.executable, str(script)], cwd=root,
-        env={**os.environ, "PYTHONHASHSEED": str(seed), "PYTHONPATH": str(root)}, timeout=30) for seed in (1, 7, 42, 1234)]
+        env={**os.environ, "PYTHONHASHSEED": str(seed), "PYTHONPATH": str(root) + os.pathsep + os.environ.get("PYTHONPATH", "")}, timeout=30) for seed in (1, 7, 42, 1234)]
     assert len(set(outputs)) == 1
