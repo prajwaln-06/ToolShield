@@ -13,7 +13,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ROLES = ("inspector", "analyst", "warden", "twin", "provocateurs")
-IMPLEMENTED_ROLES = ("inspector", "analyst", "warden")
+# Roles whose settings and prompts are wired but which make NO live model call in
+# this build (the live-call layer is unwritten; AT-07 stays open). Their honest
+# status for every reader is "configured_only" — never "implemented"/"live Gemini"
+# (see D-R2-01). M3 flips these to implemented, with tests, when agents are real.
+CONFIGURED_ROLES = ("inspector", "analyst", "warden")
 BLOCKED_ROLES = {"twin": "needs MCP stdio + chamber action transport (halted supervisor)",
                  "provocateurs": "plans only meaningful with the blocked Twin/MCP path"}
 
@@ -86,6 +90,9 @@ class PassportAgentSettings:
         return self.roles[role]
 
     def to_json(self) -> dict:
+        # Honest labels (D-R2-01): no role is "implemented" yet; the three wired
+        # roles are "configured_only", the other two are "blocked".
         return {r: {"provider": c.provider, "model": c.model, "timeout_seconds": c.timeout_seconds,
-                    "implemented": r in IMPLEMENTED_ROLES, "blocked_reason": BLOCKED_ROLES.get(r)}
+                    "status": "blocked" if r in BLOCKED_ROLES else "configured_only",
+                    "implemented": False, "blocked_reason": BLOCKED_ROLES.get(r)}
                 for r, c in self.roles.items()}

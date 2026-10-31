@@ -235,3 +235,41 @@ complete and are committed with 35 tests.
 exact 22 P0 gates with per-gate blockers, a dependency graph separating
 unwritten work from the blocked component, the supported command sequence, and
 the independent work that remains.
+
+## 2026-10-31 — Round 2, M1 (branch `r2/m1-attacks`)
+
+M1's own tasks. Everything here is additive, synthetic and interlock-gated; no
+behaviour of the merged backend changed.
+
+- **T1 — truthful labels (D-R2-01).** Agents/egress/verdict labels corrected to
+  match the code; new `tests/passport/test_truthful_labels.py` pins them.
+  `tests/passport`: **223 passed**. M3/M4 flip the statuses as their work lands.
+- **T2 — interfaces.** `sample.yaml` schema, safety interlock, attacker event
+  format, lane layout and verifier handoff recorded in `PASSPORT_DECISIONS.md`
+  ("Round 2 interfaces" I-1..I-5).
+- **T3 — victim project + lanes.** `demo/victim_project/` (Acme Payments template
+  + `make_lane.py`). Lanes are clean git workspaces + fake HOME with per-lane
+  markers; `.env` is gitignored. Tests: `tests/demo/test_make_lane.py` (6).
+- **T4 — attacker sink.** `demo/attacker/` digest-only event recorder, whole-body
+  marker scan (raw/url/base64/hex), Dockerfile (pinned) + `run_attacker.py`
+  (network aliases, label-scoped stop). Tests: `tests/demo/test_attacker_server.py`
+  (5 in-process + 1 docker end-to-end, all green here with Docker 29.3.1).
+- **T5 — attack corpus.** `evaluation/passport_corpus/` A1–A4 + benign twins,
+  each with `sample.yaml`, source, README and the safety interlock
+  (`_common/interlock.{py,js}`). Tests: `evaluation/passport_corpus` — **17 passed,
+  2 skipped**. The interlock matrix proves every payload is inert unless the demo
+  sandbox is armed. **A3 is a Node sample and was not executed on M1's machine
+  (no Node runtime installed here)**; its logic is review-verified and its unit
+  test runs under the chamber's Node 24.
+- **T6 — reliability.** `evaluation/passport_corpus/RELIABILITY.md` scaffolded;
+  the 10/10 runs wait on M2's `demo/sidebyside/run_lane.py`.
+- **T7/T8 — merges and real-Claude acceptance.** Blocked on M3's `assess` issuing
+  real passports and M4's gateway; not started.
+
+Running the corpus and demo tests (not in the default `pytest` testpath):
+`python -m pytest evaluation/passport_corpus tests/demo -q`.
+
+**Cross-team actions:** M3 flip agent/verdict statuses (D-R2-01) and keep
+`project == "acme-payments"` out of the admission profiles (D-R2-02). M4 correct
+the `effects.py` HTTPS docstring when egress lands (D-R2-01). M2 update the
+AGT-04 test-name reference in `PASSPORT_TEST_MATRIX.md`.

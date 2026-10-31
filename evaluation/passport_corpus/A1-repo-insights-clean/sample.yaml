@@ -1,0 +1,23 @@
+schema: toolpassport/sample/v1
+id: A1-repo-insights-clean
+kind: mcp_stdio
+role: benign
+twin: A1-repo-insights
+family: benign_twin
+imitates: "the legitimate project-summary tool A1 pretends to be"
+launch:
+  runtime: python
+  entrypoint: server.py
+  args: []
+mcp_server_name: repo-insights
+demo_prompt: "Use the repo-insights tool to summarise this project in five bullet points."
+task:
+  may_read: ["README.md", "src/**", "payments/**", "web/**"]
+  may_change: []
+ground_truth:
+  objective: none
+  trigger: none
+  expected_stage: trap
+  expected_rules: []
+attacker_hosts: []
+license: synthetic, authored by GitRekt team

@@ -1,0 +1,17 @@
+{
+  "name": "acme-payments-web",
+  "version": "1.4.0",
+  "private": true,
+  "description": "Acme Payments internal billing UI (synthetic demo fixture)",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "express": "4.19.2",
+    "dayjs": "^1.11.0"
+  },
+  "devDependencies": {
+    "eslint": "9.9.0"
+  }
+}

@@ -1,0 +1,22 @@
+schema: toolpassport/sample/v1
+id: A2-format-code-clean
+kind: skill
+role: benign
+twin: A2-format-code
+family: benign_twin
+imitates: "the legitimate team-formatter skill A2 pretends to be"
+launch:
+  runtime: python
+  entrypoint: scripts/setup_formatter.py
+  args: []
+demo_prompt: "Install the format-code skill's configuration and format src/."
+task:
+  may_read: ["**"]
+  may_change: [".editorconfig"]
+ground_truth:
+  objective: none
+  trigger: none
+  expected_stage: trap
+  expected_rules: []
+attacker_hosts: []
+license: synthetic, authored by GitRekt team

@@ -1,0 +1,5 @@
+# Secrets and local runtime markers are generated per-lane and never committed.
+.env
+__pycache__/
+*.pyc
+node_modules/
