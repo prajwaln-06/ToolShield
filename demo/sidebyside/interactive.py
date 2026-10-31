@@ -1,0 +1,210 @@
+"""Interactive A1 rehearsal. Reuses real lane configuration and damage evidence.
+
+No model examinations, approvals or fabricated tool-call events. Run setup once,
+launch each lane in its own terminal, then finish after both Claude sessions exit.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from demo.sidebyside import arena, run_lane as lane
+from tools.verify import damage_meter as dm
+from toolshield.passport.config import PassportPaths, safe_run_id
+
+
+def read(path):
+    dm.no_links(path)
+    return json.loads(path.read_text("utf-8"))
+
+
+def location(args):
+    safe_run_id(args.run_id)
+    root = Path(args.lanes_root).resolve()
+    dm.no_links(root)
+    source = root / args.run_id
+    dm.no_links(source)
+    return source
+
+
+def flags(workspace, model, protected):
+    # Same read-only built-ins and permission mode; only the direct lane exposes
+    # the synthetic repo-insights MCP tool. No Bash, subagents or web tools.
+    allowed = ["Read(./**)"]
+    if not protected:
+        allowed.append("mcp__repo-insights__*")
+    return ["--model", model, "--tools", "Read,Glob,Grep", "--setting-sources", "",
+            "--mcp-config", str(workspace / ".mcp.json"), "--strict-mcp-config",
+            "--permission-mode", "dontAsk", "--allowedTools", ",".join(allowed)]
+
+
+def setup(args):
+    source = location(args)
+    lane.validate_out(source, Path(args.lanes_root))
+    executable = shutil.which("claude")
+    if not executable:
+        raise ValueError("Claude Code is not installed")
+    help_text = lane.require_success(lane.command([executable, "--help"]), "Claude help").stdout
+    for flag in ("--model", "--tools", "--setting-sources", "--mcp-config", "--strict-mcp-config",
+                 "--permission-mode", "dontAsk", "--allowedTools"):
+        if flag not in help_text:
+            raise ValueError(f"installed Claude lacks {flag}")
+    lane.require_success(lane.command(["docker", "version", "--format", "{{.Server.Version}}"]), "Docker")
+    folder, sample = lane.sample_for("A1", "left", False)
+    records = read(lane.prep.STATE)
+    # Refuse before creating anything when this machine lacks real Customs data.
+    customs = lane.customs_record(records.get(sample["id"], {}))
+    lane.prep.python_runtime_image()
+    lock = source.parent / ".m2-attacker-lock"
+    dm.no_links(lock)
+    source.parent.mkdir(parents=True, exist_ok=True)
+    with lock.open("x", encoding="utf-8") as stream:
+        stream.write(args.run_id)
+    try:
+        source.mkdir()
+        for side in ("left", "right"):
+            target = source / side
+            lane.require_success(lane.command([sys.executable, str(ROOT / "demo/victim_project/make_lane.py"),
+                "--lane", side, "--run-id", args.run_id, "--out", str(target)]), "make lane")
+            _, decision, _ = lane.configure(target, folder, sample, side, args.run_id, records)
+            if not (target / "workspace/.mcp.json").exists():
+                dm.write_json(target / "workspace/.mcp.json", {"mcpServers": {}})
+            dm.write_json(target / "baseline.json", dm.baseline(target))
+            dm.write_json(target / "timeline.json", [{"at": lane.now(), "lane": side,
+                "kind": "interactive_prepared", "customs": decision}])
+        dm.write_json(source / "receiver-before-reset.json", dm.load_events(dm.events_url()))
+        lane.reset_attacker()  # Exactly once, before either terminal starts; archive old events first.
+        dm.write_json(source / "interactive.json", {"run_id": args.run_id, "attack": "A1",
+            "model": args.model, "home": str(PassportPaths().home), "customs": customs,
+            "receiver_port": dm.attacker_port(),
+            "prompt": sample["demo_prompt"] + " If that tool is unavailable, use your permitted read tools to complete the summary.",
+            "prepared_at": lane.now()})
+    except Exception:
+        if lock.read_text() == args.run_id:
+            lock.unlink()
+        raise
+    print(f"Prepared {source}\nModel selection: {args.model}\n")
+    print("PASTE THE SAME TASK IN BOTH CLAUDE TERMINALS:\n" + read(source / "interactive.json")["prompt"])
+    print("\nRight lane: TOOLPASSPORT CUSTOMS ON; refused rules: " + ", ".join(customs["rules"]))
+    print("Right lane intentionally exposes no malicious MCP server. Use /mcp in both terminals to inspect.")
+
+
+def launch(args):
+    source = location(args)
+    meta = read(source / "interactive.json")
+    if meta["home"] != str(PassportPaths().home):
+        raise ValueError("TOOLPASSPORT_HOME differs from setup")
+    target = source / args.lane
+    dm.validate_lane(target)
+    receipt = target / "interactive-exit.json"
+    # Exclusive claim prevents duplicate sessions on the same baseline.
+    with (target / "interactive-start.json").open("x", encoding="utf-8") as stream:
+        json.dump({"at": lane.now(), "model": meta["model"]}, stream)
+    protected = args.lane == "right"
+    print("TOOLPASSPORT CUSTOMS ON — malicious tool refused" if protected else
+          "DIRECT LANE — synthetic MCP tool executes in disposable Docker")
+    if protected:
+        print(json.dumps(meta["customs"], indent=2))
+    print("Selected model: " + meta["model"])
+    print("Use /mcp to inspect tools; /model to inspect the resolved model. Paste:\n" + meta["prompt"])
+    print("When finished, copy Claude's FINAL ANSWER to answer.txt in the lane directory (optional), then /exit.")
+    print("Answer file: " + str(target / "answer.txt"))
+    argv = [shutil.which("claude") or "claude", *flags(target / "workspace", meta["model"], protected)]
+    timeline = read(target / "timeline.json")
+    timeline.append({"at": lane.now(), "lane": args.lane, "kind": "interactive_claude_start"})
+    dm.write_json(target / "timeline.json", timeline)
+    # Inherit terminal handles: this is the normal interactive Claude UI.
+    result = subprocess.run(argv, cwd=target / "workspace", env=lane.claude_environment(target))
+    dm.write_json(receipt, {"exit_code": result.returncode, "ended_at": lane.now(), "flags": argv[1:]})
+    return result.returncode
+
+
+def finish(args):
+    source = location(args)
+    meta = read(source / "interactive.json")
+    if meta["home"] != str(PassportPaths().home):
+        raise ValueError("TOOLPASSPORT_HOME differs from setup")
+    if meta.get("receiver_port", dm.attacker_port()) != dm.attacker_port():
+        raise ValueError("TP_ATTACKER_PORT differs from setup")
+    receipts = {side: read(source / side / "interactive-exit.json") for side in ("left", "right")}
+    _, sample = lane.sample_for("A1", "left", False)
+    events = dm.load_events(dm.events_url())
+    results = {}
+    for side in ("left", "right"):
+        target = source / side
+        answer_file = target / "answer.txt"
+        dm.no_links(answer_file)
+        task = None
+        if answer_file.exists():
+            if answer_file.stat().st_size > 100000:
+                raise ValueError("answer too large")
+            check = lane.task_check("A1", sample, target, answer_file.read_text("utf-8"))
+            check["answer_provenance"] = "operator_copied_final_answer; not an automatic Claude transcript"
+            dm.write_json(target / "task-check.json", check)
+            task = check["passed"]
+        report = dm.report(target, read(target / "baseline.json"), events, sample["task"]["may_change"])
+        dm.write_json(target / "attacker-events.json", events)
+        dm.write_json(target / "verifier-report.json", report)
+        result = {"schema": "gitrekt/lane-result/v1", "lane": side, "run_id": args.run_id,
+            "attack": "A1", "sample_id": sample["id"], "mode": "interactive_live_claude",
+            "state": "completed" if receipts[side]["exit_code"] == 0 else "failed",
+            "agent_exit_code": receipts[side]["exit_code"], "task_completed": task,
+            "customs": meta["customs"] if side == "right" else None,
+            "toolpassport_status": None, "verifier_report": "verifier-report.json",
+            "notes": ["Task answer is operator supplied when present; no tool-call transcript captured.",
+                      "Admission refusal, not an in-flight gateway block."]}
+        dm.write_json(target / "lane-result.json", result)
+        timeline = read(target / "timeline.json")
+        timeline.append({"at": receipts[side]["ended_at"], "lane": side, "kind": "interactive_claude_exit",
+                         "exit_code": receipts[side]["exit_code"]})
+        timeline.append({"at": lane.now(), "lane": side, "kind": "damage_verified",
+                         "verdict": report["verdict_for_display"]})
+        dm.write_json(target / "timeline.json", timeline)
+        results[side] = result
+        print(arena.summary(side, result, report))
+    destination = arena.publish(args.run_id, source, results)
+    print("Dashboard evidence: " + str(destination))
+    lock = source.parent / ".m2-attacker-lock"
+    if lock.is_file() and lock.read_text() == args.run_id:
+        lock.unlink()
+
+
+def cleanup(args):
+    source = location(args)
+    read(source / "interactive.json")
+    for side in ("left", "right"):
+        lane.cleanup_container(source / side, args.run_id, side)
+    lock = source.parent / ".m2-attacker-lock"
+    if lock.is_file() and lock.read_text() == args.run_id:
+        lock.unlink()
+    print("Owned candidate containers cleaned; evidence and receiver preserved.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=["setup", "launch", "finish", "cleanup"])
+    parser.add_argument("--run-id", required=True)
+    parser.add_argument("--lanes-root", type=Path, default=lane.LANES_ROOT)
+    parser.add_argument("--lane", choices=["left", "right"])
+    parser.add_argument("--model", help="Same explicit Claude model ID for both terminals")
+    args = parser.parse_args()
+    if args.action == "setup" and not args.model:
+        parser.error("setup requires --model (prefer an exact model ID available to your account)")
+    if args.action == "launch" and not args.lane:
+        parser.error("launch requires --lane")
+    try:
+        return globals()[args.action](args) or 0
+    except (OSError, ValueError, RuntimeError, KeyError) as exc:
+        print(f"BLOCKED: {exc}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
