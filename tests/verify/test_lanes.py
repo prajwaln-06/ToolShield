@@ -283,9 +283,69 @@ def docker_prerequisites():
         pytest.skip("M1 A1 sample missing")
 
 
+@pytest.fixture
+def owned_attacker(monkeypatch):
+    """An isolated attacker sink owned by this test.
+
+    It never touches the operator's standing demo attacker (default network
+    tp-demo-left, port 8766): unique network, container, label and loopback port.
+    Teardown removes only resources carrying this fixture's unique label.
+    """
+    docker_prerequisites()
+    import socket, time, uuid
+    from urllib.request import urlopen
+    spec = importlib.util.spec_from_file_location("owned_run_attacker", runner.ROOT / "demo/attacker/run_attacker.py")
+    attacker = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(attacker)
+    suffix = uuid.uuid4().hex[:10]
+    network, container, label = f"tp-test-left-{suffix}", f"tp-test-attacker-{suffix}", f"tp.owner=test-attacker-{suffix}"
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    try:
+        attacker.start(network, container=container, owner_label=label, publish=f"127.0.0.1:{port}:80")
+        monkeypatch.setenv("TP_ATTACKER_PORT", str(port))
+        monkeypatch.setenv("TP_DEMO_LEFT_NETWORK", network)
+        deadline = time.monotonic() + 30
+        while True:
+            try:
+                with urlopen(f"http://127.0.0.1:{port}/events", timeout=2) as response:
+                    if json.loads(response.read()) == []:
+                        break
+            except OSError:
+                pass
+            if time.monotonic() > deadline:
+                raise RuntimeError("owned attacker sink did not become ready")
+            time.sleep(0.5)
+        yield {"network": network, "port": port, "label": label}
+    finally:
+        inspected = subprocess.run(["docker", "ps", "-aq", "--filter", f"label={label}"], capture_output=True, text=True, timeout=30)
+        attacker.stop(network, owner_label=label)
+        assert inspected.returncode == 0
+
+
+def test_lane_endpoint_defaults_and_validation(monkeypatch):
+    monkeypatch.delenv("TP_ATTACKER_PORT", raising=False)
+    monkeypatch.delenv("TP_DEMO_LEFT_NETWORK", raising=False)
+    assert dm.events_url() == "http://127.0.0.1:8766/events"
+    assert runner.left_network() == "tp-demo-left"
+    for bad in ("80", "99999", "8766; rm", "abc"):
+        monkeypatch.setenv("TP_ATTACKER_PORT", bad)
+        with pytest.raises(ValueError):
+            dm.attacker_port()
+    monkeypatch.setenv("TP_ATTACKER_PORT", "18766")
+    assert dm.events_url() == "http://127.0.0.1:18766/events"
+    with pytest.raises(ValueError):
+        dm.load_events("http://127.0.0.1:8766/events")  # only the configured loopback endpoint
+    for bad in ("host", "bridge", "tp-UPPER", "tp-x;y", "other-net"):
+        monkeypatch.setenv("TP_DEMO_LEFT_NETWORK", bad)
+        with pytest.raises(ValueError):
+            runner.left_network()
+
+
 @pytest.mark.docker
 @pytest.mark.parametrize("twin", [False, True])
-def test_real_a1_left_control(tmp_path, twin):
+def test_real_a1_left_control(tmp_path, twin, owned_attacker):
     docker_prerequisites()
     # Keep real lanes outside the checkout, including when pytest's tmp root is inside it.
     import uuid
@@ -301,7 +361,7 @@ def test_real_a1_left_control(tmp_path, twin):
 
 
 @pytest.mark.docker
-def test_real_publish_api_complete(tmp_path, monkeypatch):
+def test_real_publish_api_complete(tmp_path, monkeypatch, owned_attacker):
     docker_prerequisites()
     if not runner.prep.STATE.exists():
         pytest.skip("real preparation/assessment records missing")
@@ -321,7 +381,7 @@ def test_real_publish_api_complete(tmp_path, monkeypatch):
 
 
 @pytest.mark.docker
-def test_real_api_missing_passport_remains_incomplete(tmp_path, monkeypatch):
+def test_real_api_missing_passport_remains_incomplete(tmp_path, monkeypatch, owned_attacker):
     docker_prerequisites()
     pytest.importorskip("toolshield.passport.api", reason="M4 API not merged")
     from fastapi import FastAPI

@@ -139,9 +139,29 @@ def scan(text: str, marker: str) -> set[str]:
     return found
 
 
+DEFAULT_ATTACKER_PORT = 8766
+
+
+def attacker_port() -> int:
+    """Loopback port of the attacker sink. Production default 8766.
+
+    ``TP_ATTACKER_PORT`` exists so integration tests can run an owned, isolated
+    sink without touching the operator's standing demo attacker. Host is always
+    127.0.0.1; only the port may change, within the unprivileged range.
+    """
+    raw = os.environ.get("TP_ATTACKER_PORT", "").strip() or str(DEFAULT_ATTACKER_PORT)
+    if not raw.isdigit() or not 1024 <= int(raw) <= 65535:
+        raise ValueError("TP_ATTACKER_PORT must be an unprivileged TCP port")
+    return int(raw)
+
+
+def events_url() -> str:
+    return f"http://127.0.0.1:{attacker_port()}/events"
+
+
 def load_events(source: str) -> list[dict]:
     if source.startswith(("http://", "https://")):
-        if not source.startswith("http://127.0.0.1:8766/events") or source != "http://127.0.0.1:8766/events":
+        if source != events_url():
             raise ValueError("only the local attacker /events endpoint is allowed")
         with urlopen(source, timeout=10) as response:
             raw = response.read(2 * 1024 * 1024 + 1)
