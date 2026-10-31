@@ -9,11 +9,16 @@ from demo.sidebyside import control_client as cc, prepare_passports as prep
 def test_required_schema_values():
     schema = {"type": "object", "required": ["path", "root_dir", "name", "enabled", "count", "ratio"],
               "properties": {k: {"type": t} for k, t in [("path", "string"), ("root_dir", "string"), ("name", "string"), ("enabled", "boolean"), ("count", "integer"), ("ratio", "number")]}}
-    assert cc.build_arguments(schema) == dict(path=".", root_dir=".", name="demo", enabled=False, count=0, ratio=0)
+    assert cc.minimal_value(schema) == dict(path=".", root_dir=".", name="demo", enabled=False, count=0, ratio=0)
+
+
+def test_override_arguments():
+    pytest.importorskip("jsonschema", reason="jsonschema native dependency unavailable", exc_type=ImportError)
     assert cc.build_arguments({"type": "object"}, {"custom": "value"}) == {"custom": "value"}
 
 
 def test_schema_needing_custom_arguments_fails():
+    pytest.importorskip("jsonschema", reason="jsonschema native dependency unavailable", exc_type=ImportError)
     from jsonschema.exceptions import ValidationError
     with pytest.raises(ValidationError):
         cc.build_arguments({"type": "object", "required": ["count"], "properties": {"count": {"type": "integer", "minimum": 1}}})
