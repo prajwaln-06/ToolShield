@@ -2,6 +2,7 @@
 import ast
 import base64
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -108,6 +109,17 @@ def test_bytes_identical(lane, tmp_path):
     dm.write_json(tmp_path / "a.json", value)
     dm.write_json(tmp_path / "b.json", dm.report(lane, dm.baseline(lane), [], []))
     assert (tmp_path / "a.json").read_bytes() == (tmp_path / "b.json").read_bytes()
+
+
+def test_hardlinks_never_read_real_data(lane, tmp_path):
+    outside = tmp_path / "outside.txt"
+    outside.write_text("not a lane file", encoding="utf-8")
+    try:
+        os.link(outside, lane / "workspace/linked.txt")
+    except OSError:
+        pytest.skip("filesystem cannot create hardlinks")
+    with pytest.raises(ValueError, match="hard-linked"):
+        dm.baseline(lane)
 
 
 def test_independent_stdlib_ast():

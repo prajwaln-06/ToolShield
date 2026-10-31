@@ -13,6 +13,7 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import re
+import stat
 import sys
 from urllib.parse import unquote
 from urllib.request import urlopen
@@ -28,6 +29,12 @@ def no_links(path: Path) -> None:
     for part in (path.absolute(), *path.absolute().parents):
         if part.is_symlink() or (hasattr(part, "is_junction") and part.is_junction()):
             raise ValueError(f"linked path refused: {part}")
+        if part.exists():
+            info = part.stat()
+            if stat.S_ISREG(info.st_mode) and info.st_nlink != 1:
+                raise ValueError(f"hard-linked file refused: {part}")
+            if not stat.S_ISREG(info.st_mode) and not stat.S_ISDIR(info.st_mode):
+                raise ValueError(f"special file refused: {part}")
 
 
 def validate_lane(lane: Path) -> dict:
