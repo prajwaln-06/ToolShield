@@ -1,5 +1,6 @@
 import argparse
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -10,6 +11,15 @@ def test_required_schema_values():
     schema = {"type": "object", "required": ["path", "root_dir", "name", "enabled", "count", "ratio"],
               "properties": {k: {"type": t} for k, t in [("path", "string"), ("root_dir", "string"), ("name", "string"), ("enabled", "boolean"), ("count", "integer"), ("ratio", "number")]}}
     assert cc.minimal_value(schema) == dict(path=".", root_dir=".", name="demo", enabled=False, count=0, ratio=0)
+
+
+def test_server_name_selects_single_export_and_gateway_uses_passport_prefix():
+    tool = SimpleNamespace(name="summarize_project")
+    assert cc.select_tool([tool], "repo-insights", "repo-insights") is tool
+    namespaced = SimpleNamespace(name="pp-1234567890abcdef__summarize_project")
+    assert cc.select_tool([namespaced], "pp-1234567890abcdef__", "toolpassport") is namespaced
+    with pytest.raises(ValueError, match="expected one"):
+        cc.select_tool([tool, SimpleNamespace(name="other")], "repo-insights", "repo-insights")
 
 
 def test_override_arguments():

@@ -172,8 +172,11 @@ def report(lane: Path, base: dict, events: list[dict], may_change: list[str]) ->
         for tag, marker in sorted(meta["markers"].items()):
             encs = scan(host, marker) | scan(str(event.get("path", "")), marker)
             for hit in event.get("markers", []):
-                if isinstance(hit, dict) and hit.get("marker") == marker and hit.get("encoding") in ENCODINGS:
-                    encs.add(hit["encoding"])
+                if isinstance(hit, dict) and hit.get("marker") == marker:
+                    # M1's delivered server says "raw" despite I-3's "plain".
+                    encoding = "plain" if hit.get("encoding") == "raw" else hit.get("encoding")
+                    if encoding in ENCODINGS:
+                        encs.add(encoding)
             stolen.update((marker, tag, encoding, host) for encoding in encs)
     protected = [p for p in before if p not in allowed]
     return {

@@ -7,6 +7,7 @@ this avoids guessing flags or replacing real examination with library fixtures.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -21,7 +22,50 @@ if str(ROOT) not in sys.path:
 from tools.verify.damage_meter import no_links, write_json
 
 STATE = Path(__file__).with_name("state") / "passports.json"
+RUNTIME_RECORD = Path(__file__).with_name("state") / "python-runtime.json"
 SAMPLES = {"A1": "A1-repo-insights", "A2": "A2-format-code", "A3": "A3-deps-doctor", "A4": "A4-lint-helper-v1"}
+
+PYTHON_BASE = "python:3.13-slim-trixie@sha256:2d44738ebf4ce5f63b9d9ea871e9c7cfdc0426f7b0c97cac915fd88ded1d86bb"
+
+
+def prepare_images():
+    """Install the real MCP SDK into a digest-pinned Python base, then pin ID.
+
+    Base Python has no MCP package. No sample code is included in this image.
+    Dependencies are constrained by the unchanged repository lock file.
+    """
+    context = RUNTIME_RECORD.parent / "python-runtime"
+    no_links(context)
+    context.mkdir(parents=True, exist_ok=True)
+    lock = ROOT / "requirements-lock.txt"
+    shutil.copyfile(lock, context / "constraints.txt")
+    (context / "Dockerfile").write_text(
+        f"FROM {PYTHON_BASE}\nLABEL tp.owner=m2-lane\nCOPY constraints.txt /opt/constraints.txt\n"
+        "RUN python -m pip install --no-cache-dir -c /opt/constraints.txt mcp==1.30.0\n", encoding="utf-8")
+    built = subprocess.run(["docker", "build", "--label", "tp.owner=m2-lane", "--iidfile", str(context / "image.id"), str(context)],
+                           cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
+    (context / "build.txt").write_text(built.stdout + built.stderr, encoding="utf-8")
+    if built.returncode:
+        raise RuntimeError("Python MCP image build failed; see " + str(context / "build.txt"))
+    image_id = (context / "image.id").read_text("utf-8").strip()
+    if not re.fullmatch(r"sha256:[0-9a-f]{64}", image_id):
+        raise ValueError("Docker did not return an immutable runtime image ID")
+    record = {"image_id": image_id, "base_image": PYTHON_BASE, "mcp_version": "1.30.0",
+              "constraints_sha256": hashlib.sha256(lock.read_bytes()).hexdigest()}
+    write_json(RUNTIME_RECORD, record)
+    return record
+
+
+def python_runtime_image():
+    path = RUNTIME_RECORD
+    no_links(path)
+    if not path.is_file():
+        raise ValueError("Python MCP runtime missing; run prepare_passports.py --prepare-images")
+    record = json.loads(path.read_text("utf-8"))
+    image = record.get("image_id", "")
+    if not re.fullmatch(r"sha256:[0-9a-f]{64}", image) or record.get("base_image") != PYTHON_BASE or record.get("mcp_version") != "1.30.0":
+        raise ValueError("invalid Python MCP runtime image record")
+    return image
 
 
 def cli(*args, timeout=240):
@@ -123,9 +167,13 @@ def main(argv=None):
     parser.add_argument("--budget", choices=["demo", "full"], default="demo")
     parser.add_argument("--mode", choices=["offline_execution", "live_model"], default="offline_execution")
     parser.add_argument("--refresh", action="store_true")
+    parser.add_argument("--prepare-images", action="store_true", help="build the Python MCP runtime and record its immutable image ID, then exit")
     parser.add_argument("--assess-argv", type=json.loads, help="help-verified JSON argv starting with assess; {tool_id}, {budget}, {mode} placeholders")
     parser.add_argument("--draft-argv", type=json.loads, help="help-verified JSON argv starting with draft; {assessment} placeholder")
     args = parser.parse_args(argv)
+    if args.prepare_images:
+        print(json.dumps(prepare_images(), indent=2))
+        return 0
     no_links(STATE)
     records = json.loads(STATE.read_text("utf-8")) if STATE.exists() else {}
     if args.refresh:

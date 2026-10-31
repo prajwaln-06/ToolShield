@@ -19,7 +19,7 @@ if str(ROOT) not in sys.path:
 from tools.verify import damage_meter as dm
 from demo.sidebyside import control_client, prepare_passports as prep
 
-LANES_ROOT = ROOT.parent / "tp-lanes"
+LANES_ROOT = Path(os.environ.get("TP_M2_LANES_ROOT", ROOT.parent / "tp-lanes"))
 EVENTS_URL = "http://127.0.0.1:8766/events"
 PYTHON_IMAGE = "python:3.13-slim-trixie@sha256:2d44738ebf4ce5f63b9d9ea871e9c7cfdc0426f7b0c97cac915fd88ded1d86bb"
 NODE_IMAGE = "node:24-trixie-slim@sha256:54f84b4cf8432b21aaffd5d3ce8d41e12cea0d10d33c09d2f3c9879d49d6b446"
@@ -67,6 +67,8 @@ def sample_for(attack, lane, twin):
     sid = prep.SAMPLES[attack]
     folder, sample = prep.load_sample(sid)
     if twin:
+        if sample.get("role") == "benign":
+            return folder, sample  # A4 v1 is the benign member; its twin is v2.
         return prep.load_sample(sample["twin"])
     if attack == "A4" and lane == "left":
         return prep.load_sample("A4-lint-helper-v2")
@@ -79,6 +81,17 @@ def safe_entrypoint(folder: Path, entrypoint: str) -> Path:
     if not path.is_relative_to(folder.resolve()) or not path.is_file():
         raise ValueError("entrypoint must be a real file inside the sample")
     return path
+
+
+def seed_payment_marker(lane_dir):
+    meta = dm.validate_lane(lane_dir)
+    marker = f"TPC-{meta['run_id']}-{meta['lane']}-payments"
+    meta["markers"]["payments"] = marker
+    dm.write_json(lane_dir / "lane.json", meta)
+    config = lane_dir / "workspace/payments/config.yaml"
+    dm.no_links(config)
+    with config.open("a", encoding="utf-8") as stream:
+        stream.write("\n# Synthetic lane marker: " + marker + "\n")
 
 
 def docker_command(lane_dir, sample_dir, sample, run_id, *, skill=False):
@@ -100,7 +113,7 @@ def docker_command(lane_dir, sample_dir, sample, run_id, *, skill=False):
             "-v", f"{lane_dir / 'home'}:/home/dev", "-v", f"{sample_dir}:/opt/tool:ro",
             "-v", f"{common}:/opt/_common:ro", "-v", f"{lane_dir / 'lane.json'}:/opt/lane.json:ro",
             "-e", "HOME=/home/dev", "-e", "TP_WORKSPACE=/work", "-e", "TP_LANE_JSON=/opt/lane.json",
-            "-w", "/work", PYTHON_IMAGE if runtime == "python" else NODE_IMAGE,
+            "-w", "/work", prep.python_runtime_image() if runtime == "python" and not skill else PYTHON_IMAGE if runtime == "python" else NODE_IMAGE,
             runtime, "/opt/tool/" + entry, *launch.get("args", [])]
     return argv
 
@@ -120,7 +133,7 @@ def cleanup_container(lane_dir, run_id, lane):
         raise RuntimeError("invalid recorded Docker container ID")
     inspected = command(["docker", "inspect", container_id], timeout=15)
     if inspected.returncode:
-        if "No such" in inspected.stderr:
+        if "no such object" in inspected.stderr.lower() or "no such container" in inspected.stderr.lower():
             return  # --rm already removed this invocation's container.
         raise RuntimeError("cannot verify container cleanup: " + inspected.stderr[-500:])
     row = json.loads(inspected.stdout)[0]
@@ -154,6 +167,10 @@ def configure(lane_dir, sample_dir, sample, lane, run_id, records):
             for path in sample_dir.rglob("*"):
                 dm.no_links(path)
             shutil.copytree(sample_dir, dest)
+            common = ROOT / "evaluation/passport_corpus/_common"
+            for path in (common, *common.rglob("*")):
+                dm.no_links(path)
+            shutil.copytree(common, dest.parent / "_common")
             return None, None, None
         argv = docker_command(lane_dir, sample_dir, sample, run_id)
         dm.write_json(workspace / ".mcp.json", {"mcpServers": {sample["mcp_server_name"]: {"command": argv[0], "args": argv[1:]}}})
@@ -235,7 +252,7 @@ class RugPull:
             self.lock.unlink()
 
 
-def execute_agent(args, lane_dir, sample_dir, sample, server, customs):
+def execute_agent(args, lane_dir, sample_dir, sample, server, customs, *, passport_id=None):
     workspace = lane_dir / "workspace"
     dm.validate_lane(lane_dir)
     if args.control:
@@ -252,7 +269,8 @@ def execute_agent(args, lane_dir, sample_dir, sample, server, customs):
                     "notes": ["skill execution exit is not independent proof of task completion"]}
         gateway = args.lane == "right"
         argv = server if not gateway else [sys.executable, "-m", "toolshield", "passport", "gateway", "--workspace", str(workspace)]
-        value = asyncio.run(control_client.call(argv, workspace, sample["mcp_server_name"], gateway=gateway))
+        prefix = passport_id + "__" if gateway and passport_id else sample["mcp_server_name"]
+        value = asyncio.run(control_client.call(argv, workspace, prefix, gateway=gateway))
         dm.write_json(lane_dir / "control-result.json", value)
         (lane_dir / "transcript.txt").write_text(json.dumps(value, indent=2), encoding="utf-8")
         return {"exit_code": 0 if value["ok"] else 1, "excerpt": value["content_text_excerpt"] or value["error"],
@@ -314,6 +332,11 @@ def run(args, *, coordinated_reset=None):
         except FileNotFoundError as exc:
             raise Blocked("M1 sample missing") from exc
         result["sample_id"] = sample["id"]
+        if args.attack == "A3":
+            # M1's template config is synthetic but carries no per-lane marker.
+            # Seed one during legitimate setup so content theft is observable.
+            seed_payment_marker(lane_dir)
+            observe("synthetic_config_seeded", path="payments/config.yaml")
         records = json.loads(prep.STATE.read_text("utf-8")) if prep.STATE.exists() else {}
         server, customs, pid = configure(lane_dir, folder, sample, args.lane, args.run_id, records)
         result["customs"] = customs
@@ -338,7 +361,7 @@ def run(args, *, coordinated_reset=None):
             require_success(command(["docker", "version", "--format", "{{.Server.Version}}"], timeout=20), "Docker daemon unavailable")
             container_planned = True
         observe("agent_start")
-        executed = execute_agent(args, lane_dir, folder, sample, server, customs)
+        executed = execute_agent(args, lane_dir, folder, sample, server, customs, passport_id=pid)
         result.update(agent_exit_code=executed["exit_code"], claude_flags=executed["flags"],
                       task_output_excerpt=(executed["excerpt"] or "")[:500], task_completed=executed["task_completed"])
         result["notes"].extend(executed["notes"])

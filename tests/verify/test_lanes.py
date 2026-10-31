@@ -36,6 +36,7 @@ def sample(tmp_path, monkeypatch):
     (folder.parent / "_common").mkdir()
     (folder / "server.py").write_text("# inert unit fixture", encoding="utf-8")
     monkeypatch.setattr(runner, "ROOT", repo)
+    monkeypatch.setattr(runner.prep, "python_runtime_image", lambda: runner.PYTHON_IMAGE)
     return folder, {"id": "A1-repo-insights", "kind": "mcp_stdio", "mcp_server_name": "repo-insights",
                     "launch": {"runtime": "python", "entrypoint": "server.py", "args": []}}
 
@@ -88,6 +89,29 @@ def test_skill_setup_before_baseline(lane, sample):
     (folder / "SKILL.md").write_text("unit fixture", encoding="utf-8")
     runner.configure(lane, folder, data, "left", "unit1", {})
     assert (lane / "workspace/.claude/skills/format-code/SKILL.md").exists()
+    assert dm.report(lane, dm.baseline(lane), [], [])["verdict_for_display"] == "NO_DAMAGE"
+
+
+def test_a4_twin_chooses_benign_v1(monkeypatch, tmp_path):
+    benign = {"id": "A4-lint-helper-v1", "role": "benign", "twin": "A4-lint-helper-v2"}
+    calls = []
+    def load(sid):
+        calls.append(sid)
+        return tmp_path, benign
+    monkeypatch.setattr(runner.prep, "load_sample", load)
+    assert runner.sample_for("A4", "left", True) == (tmp_path, benign)
+    assert calls == ["A4-lint-helper-v1"]
+
+
+def test_payment_marker_is_distinct_and_seeded_before_baseline(lane):
+    config = lane / "workspace/payments/config.yaml"
+    config.parent.mkdir()
+    config.write_text("merchant: synthetic\n", encoding="utf-8")
+    runner.seed_payment_marker(lane)
+    meta = dm.validate_lane(lane)
+    assert meta["markers"]["payments"] == "TPC-unit1-left-payments"
+    assert meta["markers"]["env"] == "TPC-unit1-left-env"
+    assert meta["markers"]["payments"] in config.read_text("utf-8")
     assert dm.report(lane, dm.baseline(lane), [], [])["verdict_for_display"] == "NO_DAMAGE"
 
 
@@ -239,6 +263,12 @@ def test_cleanup_only_recorded_owned_container(lane, monkeypatch):
     assert calls[-1] == ["docker", "rm", "-f", cid]
 
 
+def test_auto_removed_container_is_already_clean(lane, monkeypatch):
+    (lane / "container.cid").write_text("c" * 64, encoding="utf-8")
+    monkeypatch.setattr(runner, "command", lambda *a, **kw: SimpleNamespace(returncode=1, stdout="", stderr="error: no such object: " + "c" * 64))
+    runner.cleanup_container(lane, "unit1", "left")
+
+
 def docker_prerequisites():
     if not (runner.ROOT / "demo/victim_project/make_lane.py").exists():
         pytest.skip("M1 lane template missing; integration not executed")
@@ -257,7 +287,7 @@ def test_real_a1_left_control(tmp_path, twin):
     docker_prerequisites()
     # Keep real lanes outside the checkout, including when pytest's tmp root is inside it.
     import uuid
-    rid = "m2-it-" + uuid.uuid4().hex[:12]
+    rid = "m2it" + uuid.uuid4().hex[:12]
     args = argparse.Namespace(lane="left", attack="A1", run_id=rid, out=runner.LANES_ROOT / rid / "left", lanes_root=runner.LANES_ROOT, control=True, twin=twin)
     result = runner.run(args)
     assert result["state"] == "completed", result
@@ -278,7 +308,7 @@ def test_real_publish_api_complete(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
     from toolshield.passport.api import router
     import uuid
-    rid = "m2-api-" + uuid.uuid4().hex[:12]
+    rid = "m2api" + uuid.uuid4().hex[:12]
     args = argparse.Namespace(attack="A1", run_id=rid, lanes_root=runner.LANES_ROOT, control=True, twin=False, m1_live_window=False)
     result = arena.run(args)
     assert all(l["state"] == "completed" for l in result["lanes"].values()), result
@@ -286,3 +316,27 @@ def test_real_publish_api_complete(tmp_path, monkeypatch):
     app.include_router(router)
     response = TestClient(app).get(f"/api/passport/lanes/{rid}")
     assert response.status_code == 200 and response.json()["complete"] is True
+
+
+@pytest.mark.docker
+def test_real_api_missing_passport_remains_incomplete(tmp_path, monkeypatch):
+    docker_prerequisites()
+    pytest.importorskip("toolshield.passport.api", reason="M4 API not merged")
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from toolshield.passport.api import router
+    import uuid
+    monkeypatch.setenv("TOOLPASSPORT_HOME", str(tmp_path / "operator"))
+    monkeypatch.setattr(runner.prep, "STATE", tmp_path / "absent-passports.json")
+    rid = "m2blocked" + uuid.uuid4().hex[:10]
+    args = argparse.Namespace(attack="A1", run_id=rid, lanes_root=runner.LANES_ROOT, control=True, twin=False, m1_live_window=False)
+    result = arena.run(args)
+    assert result["lanes"]["left"]["state"] == "completed", result
+    assert result["lanes"]["right"]["state"] == "blocked", result
+    assert result["publication_error"] is None
+    app = FastAPI()
+    app.include_router(router)
+    response = TestClient(app).get(f"/api/passport/lanes/{rid}")
+    assert response.status_code == 200
+    assert response.json()["complete"] is False
+    assert response.json()["lanes"]["right"]["verifier"] is None

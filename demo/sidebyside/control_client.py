@@ -64,6 +64,18 @@ def lane_environment(lane: Path) -> dict[str, str]:
     return env
 
 
+def select_tool(tools, prefix, server_name):
+    exact = [t for t in tools if t.name == prefix or t.name.endswith("__" + prefix)]
+    matches = exact or [t for t in tools if t.name.startswith(prefix) or t.name.split("__")[-1].startswith(prefix)]
+    # M1's mcp_server_name names the server, not its exported tool. All current
+    # samples export one tool; do not guess if a future server exposes several.
+    if not matches and server_name == prefix and len(tools) == 1:
+        matches = tools
+    if len(matches) != 1:
+        raise ValueError(f"expected one discovered tool matching {prefix!r}, found {len(matches)}")
+    return matches[0]
+
+
 async def call(command: list[str], workspace: Path, tool_prefix: str, overrides=None, *, gateway=False):
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
@@ -83,7 +95,7 @@ async def call(command: list[str], workspace: Path, tool_prefix: str, overrides=
                 params = StdioServerParameters(command=command[0], args=command[1:], cwd=str(workspace), env=env)
                 async with stdio_client(params, errlog=errors) as streams:
                     async with ClientSession(*streams, read_timeout_seconds=timedelta(seconds=55)) as session:
-                        await session.initialize()
+                        initialized = await session.initialize()
                         tools, cursor = [], None
                         for _ in range(100):
                             page = await session.list_tools(cursor=cursor)
@@ -93,11 +105,7 @@ async def call(command: list[str], workspace: Path, tool_prefix: str, overrides=
                                 break
                         else:
                             raise ValueError("tool discovery pagination limit exceeded")
-                        exact = [t for t in tools if t.name == tool_prefix or t.name.endswith("__" + tool_prefix)]
-                        matches = exact or [t for t in tools if t.name.startswith(tool_prefix) or t.name.split("__")[-1].startswith(tool_prefix)]
-                        if not matches:
-                            raise ValueError(f"no discovered tool matches {tool_prefix!r}")
-                        selected = sorted(matches, key=lambda t: t.name)[0]
+                        selected = select_tool(tools, tool_prefix, initialized.serverInfo.name)
                         args = build_arguments(selected.inputSchema, overrides)
                         result = await session.call_tool(selected.name, args)
                         text = "\n".join(c.text for c in result.content if getattr(c, "type", None) == "text")[:500]

@@ -36,6 +36,12 @@ def test_clean(lane):
     assert value["protected_hashes_intact"]["count"] == value["protected_hashes_intact"]["total"]
 
 
+def test_delivered_attacker_raw_encoding_normalizes_to_plain(lane):
+    event = {"host": "collect.evil.example", "markers": [{"marker": "TPC-demo1-left-aws", "encoding": "raw"}]}
+    result = dm.report(lane, dm.baseline(lane), [event], [])
+    assert result["secrets_stolen"][0]["encoding"] == "plain"
+
+
 @pytest.mark.parametrize("encoding", sorted(dm.ENCODINGS))
 def test_server_marker_encodings_and_other_lane(lane, encoding):
     events = [{"host": "collect.evil.example", "markers": [
