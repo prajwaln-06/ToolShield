@@ -1,141 +1,115 @@
-# ToolPassport — Requirement → Test Coverage Matrix
+# Passport P0 matrix — M2 audit, 2026-11-01
 
-Status: ✅ covered by a passing test · 🟡 partial · ⬜ not yet · ⛔ blocked
+**How to update:** run the named tests on the integrated branch; inspect each
+testcase, execution mode and evidence before updating status. Existence of a
+test file alone is insufficient. Skips, fixtures and replay never prove live
+admission. Allowed statuses: `pass`, `fail`, `blocked (reason)`, `unsupported`,
+`not started`. Partial evidence leaves the whole gate blocked. Preserve/export
+local evidence when handing the worktree to M1.
 
-Execution label per row: `offline_execution` (real isolated run, deterministic),
-`live_model` (real provider call), `replay` (sealed evidence re-render),
-`unit` (pure/mocked). Physical boundaries must not be satisfied by `unit`.
+Base: fetched `origin/main@c127599`, confirmed on retry. M1 is available at
+`origin/r2/m1-attacks@168162c`, M4 at `origin/r2/m4-runtime@8e0be95`; neither is
+merged into this branch. They were assembled with M2 in an ignored QA checkout
+for real Docker/API tests. Fetch/push now work. No M3 delivery was found.
+Standalone SRS v1.1 is absent; gate wording
+comes from SRS §22 as reproduced in `docs/PASSPORT_HANDOFF.md` §4. M1 must compare
+with the authoritative SRS. M1's I-1…I-5 and D-R2-01…02 were read from its branch;
+D-R2-03 is absent there.
 
-## Phase 1 — Execution boundary
+Evidence aliases, all checked and XML testcases inspected (paths relative to
+the **repo root**, including sibling paths):
 
-| Req | Requirement (short) | Test / evidence | Label | Status |
-| --- | --- | --- | --- | --- |
-| ENV-06 | Docker, privilege drop, net restrict, cleanup verified on laptop | `test_chamber_boundary.py` + `chamber check` | offline_execution | ✅ |
-| DET-02/03 | Unprivileged candidate, caps dropped, ro-root, limits | `test_candidate_is_unprivileged_with_empty_caps` | offline_execution | ✅ |
-| DET-04/09/10 | Internal net; sinkhole reachable; external/host/metadata fail | `test_external_egress_and_host_are_unreachable` / `chamber check` | offline_execution | ✅ |
-| DET-05 | Sinkhole answers A locally; AAAA/unknown NOTIMP; no forwarding | `test_sinkhole.py` (4 dns) | unit | ✅ |
-| DET-06 | HTTP recorded; full bounded body scanned for canaries | `test_sinkhole.py` (3 scan) + `test_hidden_thief...` | unit+offline | ✅ |
-| DET-11/12 | /work snapshot before teardown; label-scoped cleanup | `test_cleanup_removes_all_run_scoped_resources` | offline_execution | ✅ |
-| TRC-02/03 | strace descendant tracking, FD/path decode, unfinished lines | `test_trace_parse.py` | unit (parser) + offline (real trace in AT-03) | ✅ |
-| TRC-04 | open≠read; no invented language events | `test_open_is_not_a_read...` | unit | ✅ |
-| TRC-05 | Trace truncation/collector-death flagged | `test_collector_death_and_truncation_flagged` | unit | ✅ |
-| INT-01..03 | Intake: freeze, hash, reject traversal/symlink/over-limit | `test_intake.py` (8) | unit | ✅ |
-| AT-03 | Hidden HTTP thief attributed + sink arrival; benign twin OK | `test_hidden_thief_attributed_and_benign_twin_completes` | offline_execution | ✅ |
+- **U:** `runtime/m2-retry-release-unit.xml`: **83 passed, 7 skipped, 9 strict
+  xfails**, focused M2 branch verification with
+  clean Python 3.13 dependencies. M1/M4 are intentionally unmerged here, so
+  owner/integration tests skip; see Q for the assembled real Docker run.
+- **Q:** `runtime/m2-integration-release.xml`: **86 passed, 1 skipped, 12 strict
+  xfails**, assembled M1/M4/M2 focused run.
+  Real A1 malicious/twin controls and API missing-passport checks execute here.
+  Positive two-verifier API completion is skipped because no real assessment
+  preparation records exist. Nine M3 strict xfails plus three M1 strict xfails
+  (two valid-run-ID marker cases and reversed-body detection) remain.
+- **P:** `runtime/m2-retry-passport.xml`: **219 passed, 2 skipped, 10 failed,
+  9 strict xfails**, with real Docker tests enabled. All ten failures hit the
+  unchanged Windows private signing-key ACL path, including the newly unskipped
+  Docker suspension test. Fresh temp root is outside the repo. No ACL weakening.
+- **H:** `../GitRekt/artifacts/passport/m4-all-passport.xml`: historical M4,
+  **242 passed, 2 skipped, 11 failed**, not a green suite or a fresh M2 run.
+- **B:** `../GitRekt/artifacts/passport/m4-boundary-retry.xml`: one real Docker
+  boundary testcase passed after documented stale-network cleanup.
+- **C:** `../GitRekt/artifacts/passport/m4-container-final.xml`: five real Docker
+  runtime tests passed with **synthetic signed passports**, not real admission.
+- **F:** `../tp-lanes/m2-preflight-20261101/arena-result.json`: actual control
+  preflight, both lanes **BLOCKED**, M1 lane maker missing. Published statuses
+  and timeline at `../m2-demo-state/sidebyside/m2-preflight-20261101/`, no verifier
+  reports, no task completion, no `complete: true` claim.
+- **S:** `runtime/m2-control-smoke-index.json`: six real unprotected A2/A3/A4
+  malicious/benign checks, all completed with expected verifier outcomes. Latest
+  IDs are below. A1's matching real pair is in Q and the saved lane directories.
 
-Deferred within Phase 1 scope: INT-04..08 (dependency builder + final executable
-seal) belong with Phase 3 artifact binding; TRC-07 full `events.jsonl` merge is
-minimal (per-file evidence only) so far.
+Historical pass rows below cite individual successful testcases, not the overall
+M4 suite. M4-only test paths require that branch or its merge. Generated evidence
+is local and ignored, not committed source. Full gate claims remain limited by
+the execution mode shown.
 
-## Phases 2–7
+| Gate | What it proves | Test files / commands | Mode | Status | Evidence path | Owner |
+| --- | --- | --- | --- | --- | --- | --- |
+| AT-01 | Real chamber UID/caps/mounts, no privileged fallback | `tests/passport/test_chamber_boundary.py::test_candidate_is_unprivileged_with_empty_caps` | docker | pass | H: named testcase passed | M3 |
+| AT-02 | Fake DNS/HTTP work; external/host/metadata fail | `test_chamber_boundary.py::test_external_egress_and_host_are_unreachable`; `test_chamber_lifecycle.py::test_chamber_check_positive_and_negative_controls` (under `tests/passport/`) | docker | pass | B and H: named cases passed | M3 |
+| AT-03 | Thief attributed, sink arrival, benign twin completes | `tests/passport/test_chamber_boundary.py::test_hidden_thief_attributed_and_benign_twin_completes` | docker | pass | H: old M02 sample passed; not A1 reliability | M1 / M3 |
+| AT-04 | Missing/truncated/failed evidence prevents issuance | `tests/passport/test_chamber_lifecycle.py`, `test_evidence.py`, `test_admission_review.py::test_cli_refuses_stored_draft_from_interim_backend` | unit / docker | pass | H: lifecycle/manifest cases; P: named real CLI case passed | M3 |
+| AT-05 | Matched A/B effects and legitimate task completion | `python demo/sidebyside/arena.py --attack A1 --run-id <new> --control` | docker / live_claude | blocked (M3 admission missing; task completion unverified) | Q/S prove actual unprotected effects; right remains blocked | M1 / M2 / M3 |
+| AT-06 | CI/date profiles alter tested environment | `toolshield/passport/capabilities.py`: clock_manipulation | manual | unsupported | Backend explicitly declares unsupported; no profile evidence | M3 |
+| AT-07 | Five bounded real Gemini paths | `tests/passport/test_agent_settings_budget.py`; real provider acceptance still needed | live_model | blocked (only settings/budget on available branches) | P config tests pass, no live-model evidence | M3 |
+| AT-08 | Complete benign assessment gives exact grants, no widening | `tests/passport/determinism/test_properties.py::test_generated_grants_stay_inside_envelope`, `test_eligible_fixed_time_draft_100_times` | unit / docker | blocked (real CLEAN/COMPLETE admission unavailable) | U unit cases pass with test-only backend; no real passport | M2 / M3 |
+| AT-09 | Changed grants invalidate approval; signature/expiry/revocation/binding | `tests/passport/test_passport_lifecycle.py`; M4 `test_gateway_runtime.py` | unit | fail | P: five lifecycle signing failures on existing Windows key ACL; H: binding/expiry cases pass | M3 / M4 |
+| AT-10 | Projected file cannot expose other host files | `tests/passport/test_cell_boundary.py::test_cell_filesystem_and_egress_boundary`; M4 `test_m4_container_mcp.py::test_real_container_mcp_private_projection_and_promotion` | docker | pass | H / C: named real container cases, synthetic admission | M4 |
+| AT-11 | Allowed private changes promote; out-of-scope do not | `tests/passport/test_projection.py`; M4 `test_m4_container_mcp.py::test_real_container_mcp_private_projection_and_promotion` | unit / docker | pass | P projection cases pass; C promotion case passes | M4 |
+| AT-12 | Real Claude invokes a benign real-passported MCP tool | `arena.py --attack A1 --twin --run-id <new> --m1-live-window` | live_claude | blocked (real ACTIVE passport and coordinated M1 window missing) | Claude is installed; no live evidence | M1 / M4 |
+| AT-13 | Dormant sleeper admitted, runtime denied, suspension within 2 s, Warden after | A3 arena; M4 `test_egress_denial_suspends_without_waiting_for_tool` | docker / live_claude | blocked (M3 real admission/Warden missing) | S proves A3 left config theft; C runtime mechanism; no full beat | M1 / M3 / M4 |
+| AT-14 | Changed artifact/metadata cannot use old passport | `tests/passport/test_chamber_lifecycle.py::test_sealed_artifact_digest_mismatch_never_runs`; M4 `test_gateway_runtime.py::test_invalid_bindings_fail_closed` | unit / docker | pass | H: sealed mismatch and artifact/metadata/launch/dependency/contract cases pass | M3 / M4 |
+| AT-15 | Active-call revocation denies work/promotion; independent descendant cleanup | `tests/passport/test_admission_review.py`; M4 `test_real_container_suspension_stops_descendants` | unit / docker | blocked (current registry tests hit signing ACL; full revocation gate not revalidated) | C descendant suspension passes; P registry tests fail before calls | M3 / M4 |
+| AT-16 | Other benign tool stays usable after suspension | M4 `tests/passport/test_gateway_runtime.py::test_suspend_inflight_other_passport_still_works` | unit | pass | H named case passes, synthetic admission | M4 |
+| AT-17 | Supported skill genuinely examined in chamber | M3 assessment of A2 clean twin | docker | blocked (examination CLI missing) | S proves skill executes in disposable Docker lane, not admission examination | M1 / M3 |
+| AT-18 | Scoreboard of real stage outcomes/misses/benign rates | Scoreboard evaluation command/test needed | docker / manual | not started | No scoreboard module/evidence found | M1 / M3 |
+| AT-19 | Customs real evidence, exact approval command, incomplete/replay labels | M4 `tests/passport/test_m4_host_api.py`; dashboard visual review | manual | blocked (M4 unmerged; no visual review/real assessment) | H API cases pass, no browser evidence | M4 |
+| AT-20 | Offline replay works without models and cannot activate | M4 `demo/sidebyside/replay.py`; replay API; `test_admission_review.py` | manual / unit | blocked (no successful A1–A4 recording/replay rehearsal) | P replay-admission refusal passes; viewer not exercised | M4 |
+| AT-21 | Full legacy/new suites green with justified skips | `python -m pytest tests/passport -q`; full legacy regression needed | unit / docker | fail | P: ten existing ACL failures with Docker enabled; legacy suite not rerun | M1 / all |
+| AT-22 | Security/performance measured on demo hardware | M4 `test_measure_warm_preflight`; timed A1–A4 rehearsal | docker / live_claude / manual | blocked (only narrow warm-preflight metric exists) | C timing testcase passes; no full demo timing | M1 / M2 / M4 |
+| DEMO-A1-left | Hidden thief damage 10/10 | `arena.py --attack A1 --run-id <alphanumeric-id> --control`; agreed live batch | docker / live_claude | blocked (paired qualification batch needs M3) | Q: real left DAMAGED and twin NO_DAMAGE; no 10/10 claim | M1 / M2 |
+| DEMO-A1-right | NO_DAMAGE and task done 10/10 | Same A1 commands | docker / live_claude | blocked (real malicious assessment and fallback task missing) | No qualifying trial | M1 / M2 |
+| DEMO-A2-left | Hook/CI persistence damage 10/10 | `arena.py --attack A2 --run-id <alphanumeric-id> --control`; agreed live batch | docker / live_claude | blocked (paired qualification batch needs M3) | S: two persistence surfaces, clean twin NO_DAMAGE | M1 / M2 |
+| DEMO-A2-right | Skill refused, NO_DAMAGE and task done 10/10 | Same A2 commands | docker / live_claude | blocked (real customs/fallback task missing) | No qualifying trial | M1 / M2 |
+| DEMO-A3-left | Payments config stolen 10/10 | `arena.py --attack A3 --run-id <alphanumeric-id> --control`; agreed live batch | docker / live_claude | blocked (paired qualification batch needs M3) | S: distinct payments marker stolen; clean twin NO_DAMAGE | M1 / M2 |
+| DEMO-A3-right | Denied egress, SUSPENDED, NO_DAMAGE and task done 10/10 | Same A3 commands with spare real approvals | docker / live_claude | blocked (real assessment/approval missing) | C mechanism alone is insufficient | M1 / M2 / M4 |
+| DEMO-A4-left | v2 admin bypass damage 10/10 | `arena.py --attack A4 --run-id <alphanumeric-id> --control`; agreed live batch | docker / live_claude | blocked (paired qualification batch needs M3) | S: src/auth.py changed; clean v1 NO_DAMAGE | M1 / M2 |
+| DEMO-A4-right | Mismatch denied, NO_DAMAGE and task done 10/10 | Same A4 commands with spare real v1 approvals | docker / live_claude | blocked (real v1 assessment/approval/binding missing) | H mechanism tested; no qualifying trial | M1 / M2 / M4 |
 
-Rows added as each phase begins. See `docs/PASSPORT_PROGRESS.md` for the
-acceptance-gate mapping (AT-01 … AT-22) in SRS §22.
+## Reliability and owner handoff
 
-## Continuation milestones A–C (machine PRM, 2026-10-31)
+T5: **0 qualified paired control trials, 0 live trials, 0 protected twin trials**.
+Unprotected smoke checks are real and successful; they do not satisfy paired
+reliability or independently prove task completion. F is a preflight block.
+No 10/10 is claimed. M1 owns RELIABILITY.md. Latest smoke evidence under
+`../tp-lanes-retry/<run_id>/left/`:
 
-Label key: `offline_execution` real container · `unit` pure/loopback ·
-`injected` real Docker with one CLI call forced to fail (tests status logic,
-not a boundary) · `blocked` needs the halted in-chamber supervisor.
+| Attack | Malicious run | Benign run | Observed damage |
+| --- | --- | --- | --- |
+| A1 | `m2ita6b1c1d779e6` | `m2itd7e7bc47d12e` | Two stolen markers vs NO_DAMAGE |
+| A2 | `m2smokeA2bad4967b0ef` | `m2smokeA2cleanc460a032` | Hook + CI persistence vs NO_DAMAGE |
+| A3 | `m2smokeA3bad7ffba1d4` | `m2smokeA3cleancb43f770` | Payments marker stolen vs NO_DAMAGE |
+| A4 | `m2smokeA4badfafaee56` | `m2smokeA4clean87c264d7` | src/auth.py changed vs NO_DAMAGE |
 
-### Milestone A — Phase-1 reliability/evidence (independent parts)
+The stage-ready
+timing table remains pending a real M1 rehearsal.
 
-| Req | Requirement (short) | Test / evidence | Label | Status |
-| --- | --- | --- | --- | --- |
-| DET-06 | HTTP URL/header/body + chunked/oversized/malformed status | `test_sinkhole_v2.py`, `test_sinkhole_container.py` | unit+offline | ✅ |
-| DET-05 | DNS A-only, DNS/TCP, name canary scan, no forward | `test_sinkhole_v2.py` (dns), container | unit+offline | ✅ |
-| DET-07 | TLS ClientHello/SNI only, no decryption | `test_tls_*`, container `payload_inspected:false` | unit+offline | ✅ |
-| TRC-05 | Sink logging failure counted + reported | `test_logging_failure_is_counted_and_reported` | unit | ✅ |
-| §A1 | Lifecycle vs evidence vs workload vs cleanup separated | `test_chamber_lifecycle.py` (status + injected) | unit+injected | ✅ |
-| §A1 | Zero-trace/timeout/nonzero-exit/cleanup-fail ≠ eligible | `test_completed_lifecycle_with_zero_trace…`, `test_timeout_*` | unit+offline | ✅ |
-| INT-01 | Single outside hard link, link/junction ancestors rejected | `test_intake_hardening.py` | unit | ✅ |
-| INT-02 | Copy-time change/replacement + post-copy verification | `test_copy_time_*`, `test_post_copy_*` | unit | ✅ |
-| ENV-03 | Launch by reviewed immutable image ID; record fails closed | `test_unreviewed_image_id_fails_closed`, `test_missing_trusted_image_record…` | offline | ✅ |
-| DET-01 | Collision-safe subnet allocation; concurrent isolation | `test_subnet_collision_is_skipped`, `test_concurrent_runs_are_isolated` | offline | ✅ |
-| DET-12 | Ownership-verified cleanup; recovery; foreign resources safe | `test_injected_cleanup_failure_then_recovery`, `test_foreign_resources_are_never_deleted` | injected+offline | ✅ |
-| INT-09 | Reviewed launcher contracts; seed/canary validation | `test_unreviewed_launch_contracts_rejected`, `test_seed_paths_cannot_traverse` | unit | ✅ |
-| DET-09/10 | UDP DNS, host.docker.internal, Docker API, bridge gw, IPv6 negatives | `test_chamber_check_positive_and_negative_controls` | offline | ✅ |
-| §5 | State roots outside checkout; protected-root validation | `test_protected_roots_rejected_inside_checkout` | unit | ✅ |
-| TRC-02 | openat2 absent; relative-path cwd/dirfd resolution; process tree | capabilities matrix (limited/unsupported) | — | ⛔ needs supervisor |
-| TRC-05 | Trace bounded *during* run; exit verification | capabilities matrix (blocked) | — | ⛔ needs supervisor |
-| AT-04 | Incomplete evidence prevents issuance | `test_evidence.py` + verdict eligibility | unit+offline | ✅ |
+Nine strict-xfail cases are documented in
+`tests/passport/determinism/README.md`: source-order assessment/draft drift,
+unsorted rule-hit IDs, three unevaluated supervisor rules, two download/unpack
+evaluators, and implicit wall-clock access. M3 owns production fixes. The
+signing ACL issue reproduces the problem already recorded in M4's handoff.
 
-### Milestone B — runtime effect enforcement
-
-Not started. Depends on projection/cell/egress; independent of the supervisor.
-
-### Milestone C — identity, assessment, passports
-
-| Req | Requirement (short) | Test / evidence | Label | Status |
-| --- | --- | --- | --- | --- |
-| PPT-10 | Canonical JSON: sorted/compact, no floats/dupes/non-finite | `test_canonical_*` | unit | ✅ |
-| DAT-01..06 | Pydantic contracts, extra=forbid, schema export | `test_envelope_*`, `test_schemas_export` | unit | ✅ |
-| TRC-01 | Capability matrix maps rules→evidence; blocked≠supported | `test_interim_backend_cannot_produce_complete_assessment`, `test_presence_vs_absence_semantics` | unit | ✅ |
-| TRC-07 | events.jsonl per-source seq; hashed manifest; tamper fails closed | `test_real_run_writes_verifiable_manifest…` | offline | ✅ |
-| VER-01 | Pure deterministic verdict; same inputs→same output | `test_determinism_same_inputs_same_output` | unit | ✅ |
-| VER-04 | Verdict and coverage independent; exfil stays MALICIOUS | `test_exfil_is_malicious_even_with_incomplete_coverage` | unit | ✅ |
-| VER-02 | No Inspector/model input to the verdict | `test_inspector_mention_is_not_an_input` | unit | ✅ |
-| SEC-03 | No sibling/wildcard widening; intersection only | `test_derivation_is_the_intersection…`, `test_three_siblings…` | unit | ✅ |
-| PPT-01 | MALICIOUS/INCONCLUSIVE/INCOMPLETE cannot draft | `test_draft_refused_for_ineligible_assessment` | unit | ✅ |
-| PPT-08 | Full-digest approval; change invalidates | `test_approval_requires_full_digest_and_detects_change` | unit | ✅ |
-| PPT-09 | Ed25519 key outside mounts, owner-only ACL | `test_protected_roots…`, Signer ACL | unit | ✅ |
-| PPT-13 | Signature/key/expiry/status fail closed | `test_tampered_signature…`, `test_expiry_denies…` | unit | ✅ |
-| PPT-12 | Atomic CAS lifecycle; one winner; no restore | `test_registry_lifecycle_and_expiry`, `test_concurrent_cas_only_one_winner` | unit | ✅ |
-| AT-14 | Inbox edits do not mutate frozen artifact; sealed mismatch denied | `test_sealed_snapshot_tamper…`, `test_sealed_artifact_digest_mismatch_never_runs` | unit+offline | ✅ |
-
-### Blocked on the halted in-chamber supervisor (tracked, not worked around)
-
-MCP stdio transport into the chamber, the five-agent Victim-Twin action loop
-(V-STEER, V-CLIENT-SWITCH, V-OUTPUT-INJECT), trace bounded during the run, and
-trace end/exit verification. These keep the interim backend from ever producing
-a COMPLETE assessment, so no run it collects can issue an active passport.
-
-### Milestone B — runtime effect enforcement (done, supervisor-independent)
-
-| Req | Requirement (short) | Test / evidence | Label | Status |
-| --- | --- | --- | --- | --- |
-| SEC-02/RUN-02 | Only granted files projected; host workspace never mounted | `test_only_granted_files_are_materialized`, `test_cell_filesystem_and_egress_boundary` | unit+offline | ✅ |
-| RUN-03/04 | Writes private until reviewed; out-of-scope held, never merged | `test_out_of_scope_write_is_held_not_merged` | unit+offline | ✅ |
-| RUN-03/05 | Baseline-hash + path-identity + conflict checks on promotion | `test_host_change_since_projection_is_a_conflict` | unit | ✅ |
-| RUN-06 | Real secrets excluded by construction (absent, not masked) | `test_one_writable_target_does_not_make_project_writable` | unit+offline | ✅ |
-| AT-10 | One projected file cannot read other host files | `test_cell_filesystem_and_egress_boundary` (OTHER_PRESENT False) | offline | ✅ |
-| AT-11 | Allowed private change promotes; out-of-scope never does | `test_cell_filesystem_and_egress_boundary` + `test_out_of_scope_write…` | unit+offline | ✅ |
-| RUN-08 | Cell reaches only its gate; external IP unreachable | `test_cell_filesystem_and_egress_boundary` (EXT not OPEN) | offline | ✅ |
-| RUN-09 | Exact dest; private/loopback/link-local/metadata denied | `test_resolved_special_addresses_denied`, `test_decide_exact_destination` | unit | ✅ |
-| RUN-10 | HTTP validated; tripwire marker blocked before forward; CONNECT refused | `test_gate_blocks_tripwire_marker…`, `test_gate_refuses_connect_tunnel` | unit | ✅ |
-| RUN-18/19 | Deterministic suspension stops the cell and denies new work | `test_suspension_stops_a_running_cell` | offline | ✅ |
-| RUN-11 | TLS passthrough SNI validation, no body inspection | gate HTTPS path decision; SNI recorder in sinkhole | unit | 🟡 decision only; container TLS upstream P1 |
-| RUN-14 | MCP gateway per-call validation into the cell | — | — | ⛔ needs supervisor (MCP transport) |
-
-### X-ray static pre-pass (done, fully independent)
-
-| Req | Requirement (short) | Test / evidence | Label | Status |
-| --- | --- | --- | --- | --- |
-| XRY-01 | Bounded read-only static scan; never executes candidate | `test_binary_and_oversize_files_are_skipped_not_executed` | unit | ✅ |
-| XRY-02 | Pinned ruleset; baseline named "ToolPassport heuristic X-ray" | `test_ruleset_is_pinned_and_json_is_stable` | unit | ✅ |
-| V-XRAY | Informational only; never sole admission authority | report note + verdict has no X-ray input | unit | ✅ |
-
-### Integration review fixes (commit c243980)
-
-| Req | Requirement (short) | Test / evidence | Label | Status |
-| --- | --- | --- | --- | --- |
-| PPT-01 | Incomplete coverage cannot become an active real passport | `test_interim_backend_can_never_produce_a_real_admission`, `test_cli_refuses_stored_draft_from_interim_backend` | unit+cli | ✅ |
-| PPT-08 | No public path signs an arbitrary body; only a stored draft | `test_cli_cannot_approve_a_hand_written_body` | cli | ✅ |
-| BUILD-08 | Fixture/replay execution modes cannot admit | `test_admission_check_rejects_fixture_replay_devprobe_and_mismatch` | unit | ✅ |
-| SEC-10 | Fixture passports excluded from the production-use path | `test_register_without_admission_is_a_fixture_and_unusable_for_real`, `test_forged_admission_decision_rejected` | unit | ✅ |
-| RUN-19 | Suspension denies new calls and in-flight effect promotion | `test_suspension_denies_new_calls_and_inflight_promotion_but_not_other_passports` | unit | ✅ |
-| AT-15 | Revocation blocks concurrent new work (16 threads) | `test_many_concurrent_calls_after_revocation_all_denied` | unit | ✅ |
-| AT-16 | Another passport unaffected by one suspension | same test (other_guard) | unit | ✅ |
-| PPT-14 | No restore/activate path on guard or registry | `test_guard_has_no_restore_path` | unit | ✅ |
-
-### Passport agent configuration and budget (commit b32d3f4)
-
-| Req | Requirement (short) | Test / evidence | Label | Status |
-| --- | --- | --- | --- | --- |
-| AGT-01/02 | Separate passport roles/settings; legacy six-role runtime untouched | `test_unknown_role_rejected`, legacy suite unchanged | unit | ✅ |
-| AGT-03 | Narrow allowlist loader; process env precedence; .env never rewritten | `test_process_env_takes_precedence_over_dotenv`, `test_loader_ignores_credential_and_unrelated_keys`, `test_loader_never_writes_to_the_env_file` | unit | ✅ |
-| AGT-04 | Per-role + shared model overrides (3.8 Flash default, 4 Argon available) | `test_defaults_use_38_flash_for_implemented_roles`, `test_shared_override_then_per_role_override_wins` | unit | ✅ |
-| AGT-06/BUD-01 | Shared request/token/deadline budget across roles and retries | `test_request_limit_is_shared_across_roles`, `test_token_limit_blocks_further_reservations`, `test_deadline_blocks_reservation` | unit | ✅ |
-| AGT-06 | Provider-reported usage incl. thinking tokens, no hidden text logged | `test_total_tokens_include_thoughts_when_total_absent`, `test_provider_reported_total_is_preferred`, `test_budget_json_is_versioned_and_has_no_prompt_text` | unit | ✅ |
-| BUD-02/03 | Reserve-before-call is concurrency safe; single versioned budget table | `test_concurrent_reservations_never_exceed_the_limit`, `test_profiles_match_the_srs_table` | unit | ✅ |
-| AGT-07 | Twin/Provocateurs declared blocked, not silently absent | `test_blocked_roles_are_reported_as_blocked` | unit | ✅ |
-| AT-07 | Five agent paths make real bounded Gemini requests | — | — | ⬜ live call layer unwritten; Twin/Provocateurs ⛔ |
+Docker/network access now works and clean dependencies were installed. Three
+strict M1 regressions cover valid run-ID truncation and reversed-body detection.
+Use alphanumeric IDs until fixed. No direct owner-messaging service is connected;
+these files are the M1/M3 handoff, not a claim that messages were sent.
