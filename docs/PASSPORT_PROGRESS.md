@@ -375,3 +375,41 @@ four-attack reliability claim is made. Local public evidence and exact hashes:
 `artifacts/passport/m3-phase2/validation.json`. No private key was exported;
 post-test inventory has no chamber/cell containers or chamber networks. The
 pre-existing `.pytest-current-temp/` is untouched. Nothing was pushed/merged.
+
+## 2026-11-01 — Round 2 integration complete: M3 merged (all four members on main)
+
+Merged `r2/m3-evidence` into `main` (merge `cd36da7`) after M4+M1+M2. Conflict
+resolution: `effects.py` kept as M4's (D-R2-03, not M3's re-done T1 docstring);
+`agents/*` + `verdict.py` + `test_agent_settings_budget.py` taken as M3's
+post-flip truth (roles `implemented:True, provider_access:not_checked`; verdict
+rules `implemented`/`implemented_heuristic`); `test_truthful_labels.py` = M3's
+assertions + M1's D-R2-03 effects check; `cli.py` = both M4 and M3 subcommands;
+the two logs = union of both sides.
+
+Post-merge reconciliation (commit `47bd322`):
+- Dropped a stale strict-xfail in M2's `determinism/test_properties.py`
+  (`test_required_rule_without_evaluator_fails_closed`) that M3's new evaluators
+  turned into an XPASS — the required-rule-without-evidence case now fails closed.
+- Gave M3's `test_supervisor` malformed-protocol parametrize short `ids`; the
+  70 000-char payload's repr overflowed Windows' `PYTEST_CURRENT_TEST` env var.
+
+**Operator setup required after this merge** (M3 changed the chamber):
+- Rebuild the chamber: `python -m toolshield passport chamber build`
+  (new image bundles `mcp 1.30.0`). Without it, docker tests fail (stale image).
+
+**Green (this PC, Docker 29.3.1, Node 24.20 host / 24.22 chamber):**
+- passport non-docker: 298 passed, 6 xfailed.
+- verify + demo + corpus non-docker: 99 passed, 3 xfailed.
+- docker set (all): 62 passed, 7 skipped (live-model/credential-gated).
+- full suite (`tests` + corpus): 1475 passed, 10 skipped, 9 xfailed, with the 3
+  `test_arena`/`test_sentinel_bridge` cases verified passing once the attacker
+  sink is stopped (see note).
+
+**Port note (important for runs):** the demo attacker sink and the legacy
+`demo/receiver.py` both use `127.0.0.1:8766`. Keep the attacker sink **stopped**
+while running the full/legacy test suite, and started only for demo lanes.
+
+Still open: **T8** real-Claude AT-12/13/14/16 (operator step; needs a real
+passport issued via `assess`/`approve`); the left-lane 10/10 and right-lane 0/10
+reliability batches (now runnable end to end — right lane uses M3 passports + M4
+gateway).
