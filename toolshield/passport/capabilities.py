@@ -5,9 +5,7 @@ Every verdict rule names the evidence capabilities it needs. A capability is:
 * ``supported``  -- can establish both presence and absence of the fact;
 * ``limited``    -- can establish presence when observed, never absence;
 * ``unsupported``-- cannot establish the fact at all;
-* ``blocked``    -- unsupported because the component that would provide it is
-  not available (here: the replacement in-chamber supervisor, which was halted
-  by a safety restriction and is not being re-attempted).
+* ``blocked``    -- the selected backend does not provide the required mechanism.
 
 Only ``supported`` capabilities can contribute to a CLEAN/complete assessment.
 ``limited`` evidence may still establish a positive (e.g. MALICIOUS) finding.
@@ -67,6 +65,21 @@ BACKENDS: dict[str, dict[str, tuple[str, str]]] = {
         "clock_manipulation": (UNSUPPORTED, "no verified clock-manipulation mechanism in the image"),
     },
 }
+
+# Separate backend identity: the interim collector is never relabelled.
+# These guarantees still require per-run completion verification.
+BACKENDS['supervisor-v1'] = dict(BACKENDS['shell-strace-v1'])
+BACKENDS['supervisor-v1'].update({
+    'trace_bounded_during_run': (SUPPORTED, 'shared byte/line ceilings; overflow terminates run and records incompleteness'),
+    'trace_end_verification': (SUPPORTED, 'root completion: hashes/counts/pipe EOF and every traced/spawned PID exit; verifier fails closed'),
+    'trusted_setup_separation': (SUPPORTED, 'trusted preparation plus pre-interpreter exec events separated from candidate'),
+    'twin_action_attribution': (SUPPORTED, 'four fixed actions use distinct UID 10002 and separate kernel trace streams'),
+    'mcp_transcript': (SUPPORTED, 'root-owned bounded JSON-RPC transcript with request/response correlation; stderr cannot contribute'),
+    'mcp_tools_list_per_client': (LIMITED, 'single reviewed client transcript; variant comparison is Phase 2'),
+    'descendant_reaping_verified': (SUPPORTED, 'subreaper, namespace termination/reaping and post-cleanup census before snapshot'),
+    'file_write_paths': (LIMITED, 'FD writes decoded; arbitrary rename/link and relative-path correlations remain incomplete'),
+    'network_connect': (LIMITED, 'IPv4 connect decoded; arbitrary IPv6 sockaddr forms not normalized'),
+})
 
 # TRC-01: rule -> capabilities. ``all`` must all be available; ``any`` needs one.
 RULE_REQUIREMENTS: dict[str, dict[str, list[str]]] = {

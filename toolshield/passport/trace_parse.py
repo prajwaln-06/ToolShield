@@ -20,7 +20,7 @@ _LINE = re.compile(
 _CALL = re.compile(
     r"^(?P<name>[a-z_][a-z0-9_]*)\((?P<args>.*)\)\s*=\s*"
     r"(?P<ret>-?\d+|0x[0-9a-f]+|\?)"
-    r"(?:<(?P<retpath>[^>]*)>)?"  # strace -y decorates a returned fd with its path
+    r"(?:<(?P<retpath>.*?)>)?"  # nested decorations: /dev/null<char 1:3>
     r"(?:\s+(?P<err>[A-Z][A-Z0-9_]+).*)?$"
 )
 _UNFINISHED = re.compile(r"^(?P<pid>\d+)\s+(?P<ts>\d{2}:\d{2}:\d{2}\.\d+)\s+(?P<partial>.*?)\s*<unfinished \.\.\.>$")
@@ -43,6 +43,7 @@ class TraceEvent:
     error: str | None = None
     detail: str = ""
     inferred: bool = False  # True when the field was decoded/inferred, not literal (DAT-03)
+    ppid: int | None = None
 
 
 @dataclass
@@ -52,6 +53,8 @@ class TraceSummary:
     parse_failures: int = 0
     truncated: bool = False
     collector_error: str | None = None
+    exited_pids: set[int] = field(default_factory=set)
+    parents: dict[int, int] = field(default_factory=dict)
 
     def opens(self) -> list[TraceEvent]:
         return [e for e in self.events if e.kind == "file_open"]
@@ -105,7 +108,7 @@ def _fd_path(args: str) -> tuple[str | None, bool]:
     must not be mistaken for one (TRC-04)."""
     fm = _FDPATH.match(args.strip())
     if fm:
-        return fm.group("path"), True
+        return fm.group("path").split('<', 1)[0], True
     return None, False
 
 
@@ -162,12 +165,18 @@ def parse(text: str, *, declared_limit: int | None = None) -> TraceSummary:
         _absorb(summary, pid, m.group("ts"), m.group("body"))
     if declared_limit is not None and len(text.encode("utf-8", "replace")) >= declared_limit:
         summary.truncated = True
+    if pending:
+        summary.truncated = True
+    for event in summary.events:
+        event.ppid = summary.parents.get(event.pid)
     return summary
 
 
 def _absorb(summary: TraceSummary, pid: int, ts: str, body: str) -> None:
     # Exit/signal lines etc.
     if body.startswith("+++") or body.startswith("---"):
+        if body.startswith('+++ exited with ') or body.startswith('+++ killed by '):
+            summary.exited_pids.add(pid)
         return
     call = _CALL.match(body)
     if not call:
@@ -179,12 +188,12 @@ def _absorb(summary: TraceSummary, pid: int, ts: str, body: str) -> None:
     ret = call.group("ret")
     err = call.group("err")
     succeeded = _succeeded(ret, err)
-    event = TraceEvent(pid=pid, ts=ts, kind=kind, name=name, succeeded=succeeded, error=err, detail=body[:400])
+    event = TraceEvent(pid=pid, ts=ts, kind=kind, name=name, succeeded=succeeded, error=err, detail=body[:4096])
     if kind in ("file_open", "exec"):
         path, inferred = _open_path(args)
         # Fall back to the returned-fd path decoration when no quoted pathname.
-        if path is None and call.group("retpath"):
-            path, inferred = call.group("retpath"), True
+        if call.group("retpath") and call.group("retpath").startswith('/'):
+            path, inferred = call.group("retpath").split('<', 1)[0], True
         event.path = path
         event.inferred = inferred
     elif kind in ("file_read", "file_write"):
@@ -198,3 +207,5 @@ def _absorb(summary: TraceSummary, pid: int, ts: str, body: str) -> None:
             event.port = int(inet.group("port"))
             event.inferred = True
     summary.events.append(event)
+    if kind == 'process_spawn' and succeeded and ret.isdigit() and int(ret) > 0:
+        summary.parents[int(ret)] = pid

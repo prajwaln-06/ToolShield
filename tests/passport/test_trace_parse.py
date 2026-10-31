@@ -80,3 +80,16 @@ def test_garbage_lines_counted_not_crashed():
     text = "not a trace line at all\n19 14:25 bad\n"
     s = trace_parse.parse(text)
     assert s.parse_failures >= 1
+
+
+def test_nested_fd_decorations_and_process_exit_accounting():
+    from toolshield.passport.trace_parse import parse
+    result = parse('''10 12:00:00.000001 clone(child_stack=NULL, flags=SIGCHLD) = 11
+11 12:00:00.000002 openat(AT_FDCWD</work>, "/dev/null", O_RDWR) = 3</dev/null<char 1:3>>
+11 12:00:00.000003 +++ exited with 0 +++
+10 12:00:00.000004 +++ exited with 0 +++
+''')
+    assert not result.parse_failures
+    assert result.pids == result.exited_pids == {10, 11}
+    opened = result.opens()[0]
+    assert opened.ppid == 10 and opened.path == '/dev/null'
