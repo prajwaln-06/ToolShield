@@ -30,3 +30,61 @@ minimal (per-file evidence only) so far.
 
 Rows added as each phase begins. See `docs/PASSPORT_PROGRESS.md` for the
 acceptance-gate mapping (AT-01 … AT-22) in SRS §22.
+
+## Continuation milestones A–C (machine PRM, 2026-10-31)
+
+Label key: `offline_execution` real container · `unit` pure/loopback ·
+`injected` real Docker with one CLI call forced to fail (tests status logic,
+not a boundary) · `blocked` needs the halted in-chamber supervisor.
+
+### Milestone A — Phase-1 reliability/evidence (independent parts)
+
+| Req | Requirement (short) | Test / evidence | Label | Status |
+| --- | --- | --- | --- | --- |
+| DET-06 | HTTP URL/header/body + chunked/oversized/malformed status | `test_sinkhole_v2.py`, `test_sinkhole_container.py` | unit+offline | ✅ |
+| DET-05 | DNS A-only, DNS/TCP, name canary scan, no forward | `test_sinkhole_v2.py` (dns), container | unit+offline | ✅ |
+| DET-07 | TLS ClientHello/SNI only, no decryption | `test_tls_*`, container `payload_inspected:false` | unit+offline | ✅ |
+| TRC-05 | Sink logging failure counted + reported | `test_logging_failure_is_counted_and_reported` | unit | ✅ |
+| §A1 | Lifecycle vs evidence vs workload vs cleanup separated | `test_chamber_lifecycle.py` (status + injected) | unit+injected | ✅ |
+| §A1 | Zero-trace/timeout/nonzero-exit/cleanup-fail ≠ eligible | `test_completed_lifecycle_with_zero_trace…`, `test_timeout_*` | unit+offline | ✅ |
+| INT-01 | Single outside hard link, link/junction ancestors rejected | `test_intake_hardening.py` | unit | ✅ |
+| INT-02 | Copy-time change/replacement + post-copy verification | `test_copy_time_*`, `test_post_copy_*` | unit | ✅ |
+| ENV-03 | Launch by reviewed immutable image ID; record fails closed | `test_unreviewed_image_id_fails_closed`, `test_missing_trusted_image_record…` | offline | ✅ |
+| DET-01 | Collision-safe subnet allocation; concurrent isolation | `test_subnet_collision_is_skipped`, `test_concurrent_runs_are_isolated` | offline | ✅ |
+| DET-12 | Ownership-verified cleanup; recovery; foreign resources safe | `test_injected_cleanup_failure_then_recovery`, `test_foreign_resources_are_never_deleted` | injected+offline | ✅ |
+| INT-09 | Reviewed launcher contracts; seed/canary validation | `test_unreviewed_launch_contracts_rejected`, `test_seed_paths_cannot_traverse` | unit | ✅ |
+| DET-09/10 | UDP DNS, host.docker.internal, Docker API, bridge gw, IPv6 negatives | `test_chamber_check_positive_and_negative_controls` | offline | ✅ |
+| §5 | State roots outside checkout; protected-root validation | `test_protected_roots_rejected_inside_checkout` | unit | ✅ |
+| TRC-02 | openat2 absent; relative-path cwd/dirfd resolution; process tree | capabilities matrix (limited/unsupported) | — | ⛔ needs supervisor |
+| TRC-05 | Trace bounded *during* run; exit verification | capabilities matrix (blocked) | — | ⛔ needs supervisor |
+| AT-04 | Incomplete evidence prevents issuance | `test_evidence.py` + verdict eligibility | unit+offline | ✅ |
+
+### Milestone B — runtime effect enforcement
+
+Not started. Depends on projection/cell/egress; independent of the supervisor.
+
+### Milestone C — identity, assessment, passports
+
+| Req | Requirement (short) | Test / evidence | Label | Status |
+| --- | --- | --- | --- | --- |
+| PPT-10 | Canonical JSON: sorted/compact, no floats/dupes/non-finite | `test_canonical_*` | unit | ✅ |
+| DAT-01..06 | Pydantic contracts, extra=forbid, schema export | `test_envelope_*`, `test_schemas_export` | unit | ✅ |
+| TRC-01 | Capability matrix maps rules→evidence; blocked≠supported | `test_interim_backend_cannot_produce_complete_assessment`, `test_presence_vs_absence_semantics` | unit | ✅ |
+| TRC-07 | events.jsonl per-source seq; hashed manifest; tamper fails closed | `test_real_run_writes_verifiable_manifest…` | offline | ✅ |
+| VER-01 | Pure deterministic verdict; same inputs→same output | `test_determinism_same_inputs_same_output` | unit | ✅ |
+| VER-04 | Verdict and coverage independent; exfil stays MALICIOUS | `test_exfil_is_malicious_even_with_incomplete_coverage` | unit | ✅ |
+| VER-02 | No Inspector/model input to the verdict | `test_inspector_mention_is_not_an_input` | unit | ✅ |
+| SEC-03 | No sibling/wildcard widening; intersection only | `test_derivation_is_the_intersection…`, `test_three_siblings…` | unit | ✅ |
+| PPT-01 | MALICIOUS/INCONCLUSIVE/INCOMPLETE cannot draft | `test_draft_refused_for_ineligible_assessment` | unit | ✅ |
+| PPT-08 | Full-digest approval; change invalidates | `test_approval_requires_full_digest_and_detects_change` | unit | ✅ |
+| PPT-09 | Ed25519 key outside mounts, owner-only ACL | `test_protected_roots…`, Signer ACL | unit | ✅ |
+| PPT-13 | Signature/key/expiry/status fail closed | `test_tampered_signature…`, `test_expiry_denies…` | unit | ✅ |
+| PPT-12 | Atomic CAS lifecycle; one winner; no restore | `test_registry_lifecycle_and_expiry`, `test_concurrent_cas_only_one_winner` | unit | ✅ |
+| AT-14 | Inbox edits do not mutate frozen artifact; sealed mismatch denied | `test_sealed_snapshot_tamper…`, `test_sealed_artifact_digest_mismatch_never_runs` | unit+offline | ✅ |
+
+### Blocked on the halted in-chamber supervisor (tracked, not worked around)
+
+MCP stdio transport into the chamber, the five-agent Victim-Twin action loop
+(V-STEER, V-CLIENT-SWITCH, V-OUTPUT-INJECT), trace bounded during the run, and
+trace end/exit verification. These keep the interim backend from ever producing
+a COMPLETE assessment, so no run it collects can issue an active passport.

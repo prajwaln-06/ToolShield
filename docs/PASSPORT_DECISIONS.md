@@ -59,3 +59,55 @@ clause it serves. Supersede by adding a new entry that names the old one.
   Horney demos are not proof of containing an unmodified malicious server.
 - The Gemini-per-call adapter (`toolshield/agents/gemini.py`) stays labelled
   **experimental**, not the permanent runtime architecture.
+
+## 2026-10-31 — D5. In-chamber supervisor is BLOCKED (safety restriction)
+
+- A replacement in-chamber supervisor (bounded FIFO trace capture, separate
+  Victim-Twin action process tree, host↔chamber RPC transport, end-of-run
+  reaping verification) was begun and **halted by a safety restriction** during
+  authoring. Per the operator's explicit direction it is **not** re-attempted by
+  any route (no second agent, no reworded request, no disguise).
+- Consequence (SEC-08/BUILD-07): the Phase-1 `shell-strace-v1` collector stays
+  the interim backend, **unchanged**. Its true limits are declared in
+  `toolshield/passport/capabilities.py`: `mcp_transcript`, `twin_action_attribution`,
+  `mcp_tools_list_per_client`, `trace_bounded_during_run`, `trace_end_verification`
+  are `blocked`; `read_content`, `socket_payload`, `file_open_paths`,
+  `fs_final_state`, `trusted_setup_separation`, `descendant_reaping_verified`
+  are `limited`; `process_ancestry`, `path_probe`, `clock_manipulation`,
+  `tls_payload` are `unsupported`.
+- Because `MANDATORY_FOR_COMPLETE` capabilities are blocked, `verdict.assess`
+  can never mark coverage COMPLETE with this backend, so no collected run is
+  ever `eligible_for_draft`. Confirmed MALICIOUS evidence is still preserved and
+  reported. This is the fail-closed behaviour SEC-11 requires.
+
+## 2026-10-31 — D6. Launch by immutable image ID; private artifact copy
+
+- Runs launch by the reviewed immutable image **ID** resolved from a trusted
+  build record under the operator home, not by the mutable `:dev` tag
+  (ENV-03, review finding 5/8). `chamber build` writes that record;
+  `reviewed_image_id()`/`resolve_image()` fail closed when it is absent or the
+  present image does not match.
+- The artifact is `copytree`-copied into the per-run state dir and hashed
+  (`tree_digest`) before mounting read-only; a `sealed` spec must match its
+  `expected_artifact_digest` or the run is refused before any container starts
+  (AT-14). Dev-probe specs are explicitly `origin=dev_probe` and never eligible.
+
+## 2026-10-31 — D7. Canonical JSON, capability-gated verdicts, separate statuses
+
+- `tp-canon/1`: sorted keys, compact separators, UTF-8, **no floats** (times are
+  ISO strings, sizes are ints), no duplicate keys, no non-finite (PPT-10). Every
+  approved/signed digest is over this form; short IDs are display-only (INT-08).
+- Run statuses are four independent axes — lifecycle / evidence / workload /
+  cleanup (review finding 1). COMPLETED lifecycle never implies eligibility.
+- The verdict is a pure function with a declared capability gate: a rule whose
+  required capabilities are `blocked`/`unsupported` is `not_evaluable`, never
+  silently CLEAN (SEC-08, TRC-10).
+
+## 2026-10-31 — D8. Default state root outside the checkout
+
+- `default_home()` resolves to `%LOCALAPPDATA%/ToolPassport` on Windows (used
+  here) or `$XDG_STATE_HOME/toolpassport` elsewhere; `TOOLPASSPORT_HOME`
+  overrides. Keys and registry are separate roots and are validated to sit
+  outside the checkout, inbox, runs and artifact export (PPT-09, review
+  finding 5). The signing key and registry created during this work live under
+  `%LOCALAPPDATA%\ToolPassport`, never in the repo.

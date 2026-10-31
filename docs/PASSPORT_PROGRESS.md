@@ -146,3 +146,46 @@ evidence cannot make a run eligible for a passport.
 - Observed: in-container DNS (UDP and TCP) traverses Docker's embedded resolver
   `127.0.0.11`, which forwards only to the configured `--dns` sink address. The
   sink still records every query.
+
+### Milestone A2–C — statuses, intake, identity, evidence, verdict, passport (done)
+
+All `tests/passport` green here: **136 passed, 1 skipped** (Windows symlink
+privilege) in 100 s, real Docker + unit. Evidence: run locally; see
+`docs/PASSPORT_TEST_MATRIX.md` for per-requirement rows.
+
+- **Run statuses separated** (review finding 1): `DetonationResult` carries
+  independent lifecycle/evidence/workload/cleanup statuses + `evidence_gaps`.
+  `_finalize_statuses` derives them; COMPLETED never implies eligibility.
+- **Immutable image/artifact binding** (findings 5/8): launch by reviewed image
+  ID from a trusted build record; private hashed artifact copy; sealed digest
+  mismatch refused pre-launch.
+- **Collision-safe allocation + ownership-verified cleanup** (findings 3/10):
+  Docker arbitrates subnet overlap across processes; resource IDs recorded
+  before use via cidfile/`-d` id; cleanup checks owner/run/component labels
+  against recorded IDs; `recover()` finishes recorded runs and lists (never
+  deletes) unrecorded labelled resources.
+- **Intake hardened** (finding 2): any nlink≠1 file rejected; link/junction
+  ancestors; inbox/dest nesting; copy-time race + post-copy verification;
+  configured roots; `verify_sealed`.
+- **Evidence pipeline**: `tp-canon/1` canonical JSON; Pydantic contracts;
+  capability matrix; `events.jsonl` + hashed `manifest.json`; `verify_evidence`
+  fails closed on tamper.
+- **Assessment + passport**: pure `verdict.assess`; intersection-only
+  `derive.derive`; `draft.build_draft`; Ed25519 `Signer`; atomic `Registry`.
+- **CLI added**: `schemas`, `key`, `approve`, `show`, `revoke`, `incidents`;
+  `chamber recover`; `detonate` relabelled a dev probe.
+
+**Interim collector backend (`shell-strace-v1`) unchanged; supervisor BLOCKED**
+— see [D5](PASSPORT_DECISIONS.md). No run collected by this backend can reach
+COMPLETE coverage, so none is passport-eligible.
+
+**Honest status vs P0 acceptance (SRS §22):**
+
+- AT-01/02 real boundary ✅ (expanded negative controls). AT-03 ✅ (Phase 1).
+- AT-04 incomplete-evidence-blocks-issuance ✅. AT-09 signing/expiry/revocation
+  /digest-change ✅. AT-14 artifact/identity binding ✅.
+- AT-05/06/07/12/13/17 (A/B, profiles, five live agents, real Claude Code,
+  runtime sleeper, skill detonation) **not met**: depend on the blocked MCP/
+  Twin transport and on Milestones B/D/E, which are not yet built.
+- Milestone B (runtime projection/cell/egress) is independent of the supervisor
+  and is the next buildable work.
