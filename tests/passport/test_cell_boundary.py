@@ -4,6 +4,7 @@ see its projection and reach its gate; one granted file never exposes another
 host file; suspension stops the cell."""
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import json
 import uuid
 from pathlib import Path
@@ -127,7 +128,7 @@ def test_suspension_stops_a_running_cell(image_id, tmp_path):
     body = draft.build_draft(assessment=assessment, grants=DerivedGrants(), envelope=env, subject=subject,
                              approved_tools=[ApprovedTool(name="w", client="claude_code", metadata_digest=dig)],
                              invocation_contract={}, evidence_manifest_digests=[dig], key_id=info.key_id,
-                             approved_by="op")
+                             approved_by="op", issued_at=datetime.now(timezone.utc))
     signed = signer.sign(body, expected_draft_digest=signer.draft_digest(body))
     reg = registry.Registry(paths)
     reg.register(signed, public_key_hex=info.public_key_hex)

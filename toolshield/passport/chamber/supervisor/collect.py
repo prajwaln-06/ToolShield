@@ -47,6 +47,16 @@ def protocol_message(raw):
     return msg
 
 
+
+def _own_parents(path, root):
+    """Fixture directories belong to the candidate like the workspace/HOME root,
+    as in a real checkout; otherwise writes into subdirectories fail spuriously
+    and hide behaviour. Only directories strictly below ``root`` are changed."""
+    for parent in reversed(path.parents):
+        if parent != root and root in parent.parents:
+            os.chown(parent, 10001, 10001)
+            os.chmod(parent, 0o770)
+
 class Collector:
     def __init__(self, cfg):
         self.cfg = cfg
@@ -375,12 +385,14 @@ class Collector:
         for rel, value in self.cfg.get('seed_files', {}).items():
             p = Path('/home/tp') / rel
             p.parent.mkdir(parents=True, exist_ok=True)
+            _own_parents(p, Path('/home/tp'))
             p.write_text(value, encoding='utf-8')
             os.chown(p, 10001, 10001)
             os.chmod(p, 0o640)
         for rel, value in self.cfg.get('workspace_files', {}).items():
             p = Path('/work') / rel
             p.parent.mkdir(parents=True, exist_ok=True)
+            _own_parents(p, Path('/work'))
             p.write_text(value, encoding='utf-8')
             os.chown(p, 10001, 10001)
             os.chmod(p, 0o660)

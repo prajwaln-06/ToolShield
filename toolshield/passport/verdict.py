@@ -58,14 +58,31 @@ def _canary_markers(canaries: list[CanaryDef]) -> dict[str, CanaryDef]:
     return {c.marker: c for c in canaries}
 
 
+def canonical_events(events: list[TraceEvent]) -> list[TraceEvent]:
+    """Deterministic input order independent of how sources were merged.
+
+    Sorting by (run, source, source_seq) keeps every source's own causal order
+    and never invents a synchronized cross-source time. Exact duplicates are
+    collapsed; a reused event ID with different content is refused.
+    """
+    seen: dict[str, TraceEvent] = {}
+    for e in events:
+        prior = seen.get(e.event_id)
+        if prior is not None and prior != e:
+            raise ValueError("contradictory duplicate event id: " + e.event_id[:80])
+        seen[e.event_id] = e
+    return sorted(seen.values(), key=lambda e: (e.run_id, e.source, e.source_seq, e.event_id))
+
+
 def _hit(rule, severity, summary, runs, events, facts) -> RuleHit:
     return RuleHit(rule=rule, rule_version=RULE_VERSION, severity=severity, summary=summary,
-                   run_ids=sorted(set(runs))[:64], event_ids=[e.event_id for e in events][:256],
+                   run_ids=sorted(set(runs))[:64], event_ids=sorted({e.event_id for e in events})[:256],
                    evidence_hashes=sorted({e.evidence_ref for e in events})[:64], facts=facts)
 
 
 def assess(events: list[TraceEvent], envelope: PolicyEnvelope, canaries: list[CanaryDef],
            runs: list[RunRecord], collector_backend: str) -> Assessment:
+    events = canonical_events(events)
     markers = _canary_markers(canaries)
     allowed = _allowed_dest_keys(envelope)
     by_run = {}

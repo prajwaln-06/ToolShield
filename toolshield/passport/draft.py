@@ -39,7 +39,10 @@ def build_draft(*, assessment: Assessment, grants: DerivedGrants, envelope: Poli
     if subject.artifact_digest != (assessment.artifact_digest or subject.artifact_digest):
         raise DraftError("subject artifact digest does not match the assessment")
 
-    issued = issued_at or datetime.now(timezone.utc)
+    if issued_at is None:
+        # Pure builder: the trusted caller supplies the time (deterministic drafts).
+        raise DraftError("issued_at must be supplied explicitly")
+    issued = issued_at
     expires = issued + timedelta(days=validity_days)
     pid = "pp-" + hashlib.sha256(
         (subject.artifact_digest + assessment.input_digest + key_id).encode()).hexdigest()[:16]

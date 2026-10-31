@@ -46,6 +46,8 @@ def configure(commands) -> None:
     assess_cmd.add_argument('tool_id')
     assess_cmd.add_argument('--budget', choices=['demo', 'full'], default='demo')
     assess_cmd.add_argument('--mode', choices=['offline_execution', 'live_model'], default='offline_execution')
+    skill_cmd = sub.add_parser('assess-skill', help="Examine a sealed skill's operator-named scripts (customs refusal only; no skill admission)")
+    skill_cmd.add_argument('--spec', required=True, help='tp-skill-spec/1 JSON file (operator input)')
     draft_cmd = sub.add_parser('draft', help='Build an unsigned stored draft from an eligible saved assessment')
     draft_cmd.add_argument('assessment_id')
     draft_cmd.add_argument('--approved-by', default='operator')
@@ -96,7 +98,7 @@ def _dispatch(args) -> None:
                 "xray": _xray, "key": _key, "approve": _approve, "show": _show, "revoke": _revoke,
                 "incidents": _incidents, "gateway": _gateway, "host-config": _host_config,
                 "install-skill": _install_skill, "reconcile-skills": _reconcile_skills,
-                "register": _assessment_command, "assess": _assessment_command,
+                "register": _assessment_command, "assess": _assessment_command, "assess-skill": _assessment_command,
                 "draft": _assessment_command}
     handlers[args.passport_command](args)
 
@@ -111,6 +113,18 @@ def _assessment_command(args):
                 raise assess.AssessmentError('tool specification missing or oversized')
             tool = assess.register(assess.ToolSpec.model_validate(canonical.loads(path.read_bytes())))
             _print({'tool_id': tool.spec.tool_id, 'registered': True, 'subject': tool.subject.model_dump()})
+        elif args.passport_command == 'assess-skill':
+            from toolshield.passport import skill_exam
+            path = Path(args.spec)
+            if not path.is_file() or path.stat().st_size > 262144:
+                raise assess.AssessmentError('skill specification missing or oversized')
+            result = skill_exam.assess_skill(skill_exam.SkillSpec.model_validate(canonical.loads(path.read_bytes())))
+            _print({'assessment_id': result.assessment_id, 'kind': 'skill', 'admission': result.admission,
+                    'verdict': result.assessment.verdict, 'coverage': result.assessment.coverage,
+                    'eligible_for_draft': False, 'coverage_gaps': result.assessment.coverage_gaps,
+                    'rule_hits': [h.model_dump() for h in result.assessment.rule_hits],
+                    'runs': [r.model_dump() for r in result.runs]})
+            raise SystemExit(6)
         elif args.passport_command == 'assess':
             result = assess.assess(args.tool_id, budget=args.budget, mode=args.mode)
             _print({'assessment_id': result.assessment_id, 'mode': result.mode,

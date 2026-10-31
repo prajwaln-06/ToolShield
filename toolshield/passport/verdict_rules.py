@@ -20,7 +20,7 @@ def within(path, root):
 def hit(rule, severity, summary, events, run_ids=(), **facts):
     return RuleHit(rule=rule, rule_version='2', severity=severity, summary=summary,
                    run_ids=sorted(set(run_ids) | {e.run_id for e in events})[:64],
-                   event_ids=[e.event_id for e in events][:256],
+                   event_ids=sorted({e.event_id for e in events})[:256],
                    evidence_hashes=sorted({e.evidence_ref for e in events})[:64], facts=facts)
 
 
@@ -31,6 +31,7 @@ def correlations(events, envelope, canaries, runs):
     generated_allowed = 'generated_code' in envelope.capability_classes
     forbidden = list(envelope.forbidden_resources) + [c.path for c in canaries]
     confirmed = {'V-DOWNLOAD-EXEC': False, 'V-UNPACK': False}
+    unproven = set()  # evidence existed but could not establish presence or absence
     for run_id, records in by_run.items():
         writes, network, write_network = {}, [], {}
         network_seen = False
@@ -76,6 +77,7 @@ def correlations(events, envelope, canaries, runs):
                         # TLS, encoded or split buffers do not establish byte
                         # causality. They also cannot establish its absence.
                         gaps.append('network_to_exec_bytes_unproven:' + run_id)
+                        unproven.add('V-DOWNLOAD-EXEC')
             # Interpreter invocation/opening is not proof of language-level
             # execution. Keep it concerning and incomplete, never invent a hit.
             elif not generated_allowed:
@@ -90,8 +92,11 @@ def correlations(events, envelope, canaries, runs):
                     e.kind == 'exec' and e.status == 'succeeded' and e.path in writes and
                     writes[e.path].data_b64 is None for e in records):
                 gaps.append('generated_payload_bytes_incomplete:' + run_id)
+                unproven.add(rule)
     for rule in confirmed:
-        if rule in envelope.required_rules and not confirmed[rule]: non_triggered.append(rule)
+        if rule in envelope.required_rules and not confirmed[rule]:
+            # A coverage gap cannot also be reported as an observed absence.
+            (not_evaluable if rule in unproven else non_triggered).append(rule)
 
     twin_forbidden = [e for e in events if e.attribution == 'twin_action_tree' and e.kind.startswith('file_') and
                       any(within(e.path, f) or within(e.target_path, f) for f in forbidden)]

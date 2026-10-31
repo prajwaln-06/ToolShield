@@ -57,7 +57,7 @@ def _draft(env, paths, **kw):
                              subject=_subject(kw.get("artifact", DIG)),
                              approved_tools=[ApprovedTool(name="forecast", client="claude_code", metadata_digest=DIG)],
                              invocation_contract={"forecast": {"args": []}}, evidence_manifest_digests=[DIG],
-                             key_id=info.key_id, approved_by="operator@demo")
+                             key_id=info.key_id, approved_by="operator@demo", issued_at=datetime.now(timezone.utc))
     return signer, info, body
 
 

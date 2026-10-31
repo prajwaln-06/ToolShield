@@ -3,6 +3,7 @@ admission; fixtures are separated; suspension denies concurrent work and
 promotion. Labels: unit (filesystem) and cli (real subprocess of the CLI)."""
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import json
 import os
 import subprocess
@@ -58,7 +59,7 @@ def _body(paths, env, assessment, pid_salt=""):
         file_grants=[FileGrant(path="workspace/out.txt", ops=["read", "write"])]), envelope=env, subject=subject,
         approved_tools=[ApprovedTool(name="w" + pid_salt, client="claude_code", metadata_digest=DIG)],
         invocation_contract={"salt": pid_salt}, evidence_manifest_digests=[DIG], key_id=info.key_id,
-        approved_by="op")
+        approved_by="op", issued_at=datetime.now(timezone.utc))
     return signer, info, body
 
 

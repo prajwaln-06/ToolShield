@@ -6,6 +6,7 @@ offline execution. Models cannot approve or alter deterministic conclusions.
 """
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -355,7 +356,8 @@ def create_draft(assessment_id, *, paths=None, approved_by='operator'):
                              envelope=bundle.tool.spec.envelope, subject=bundle.tool.subject,
                              approved_tools=bundle.approved_tools, invocation_contract=bundle.tool.spec.invocation_contract,
                              evidence_manifest_digests=[r.manifest_digest for r in bundle.runs],
-                             key_id=key.key_id, approved_by=approved_by)
+                             key_id=key.key_id, approved_by=approved_by,
+                             issued_at=datetime.now(timezone.utc))
     decision = draft.admission_check(body, bundle.assessment, bundle.runs, bundle.collector_backend)
     if not decision.ok:
         raise draft.DraftError('; '.join(decision.reasons))

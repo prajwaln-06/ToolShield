@@ -50,7 +50,7 @@ def interleavings(left, right):
         yield [right[0]] + tail
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="verdict.assess: input_digest hashes arrival order; canonical-sort by run/source/source_seq before evaluating and hashing; reported to M3 in README.md")
+# Fixed in final integration (verdict.canonical_events / sorted hit IDs / explicit issued_at).
 def test_cross_source_shuffle_verdict_and_input_digest(full_backend):
     env = b._env()
     sources = [[b._ev("r1", source, i, kind="file_open", status="succeeded", path=f"/work/f{i}.txt") for i in (1, 2)] for source in ("tool_trace", "fs")]
@@ -60,14 +60,14 @@ def test_cross_source_shuffle_verdict_and_input_digest(full_backend):
     assert len({encoded(a) for a in assessments}) == 1
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="verdict.assess: source merge order changes assessment and draft digests; sort canonical inputs; reported to M3 in README.md")
+# Fixed in final integration (verdict.canonical_events / sorted hit IDs / explicit issued_at).
 def test_cross_source_shuffle_draft_digest(full_backend):
     env = b._env()
     events = [b._ev("r1", source, 1) for source in ("tool_trace", "fs")]
     assert len({draft.draft_digest(make_draft(clean(env, full_backend, list(rows)), env, rows)) for rows in itertools.permutations(events)}) == 1
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="verdict._hit: event_ids preserve input order; sort and deduplicate before truncation; reported to M3 in README.md")
+# Fixed in final integration (verdict.canonical_events / sorted hit IDs / explicit issued_at).
 def test_interleaved_runs_sorted_hit_ids(full_backend):
     env = b._env()
     a = [b._ev("r2", "sink", i, kind="http_request", dest_host="evil.example", canaries=["TPC_TEST_MARKER"]) for i in (1, 2)]
@@ -120,18 +120,37 @@ def test_required_rule_without_evaluator_fails_closed(full_backend, rule):
     assert result.coverage != "COMPLETE" or result.verdict != "CLEAN"
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="verdict.assess: download/unpack presence support is misreported as non_triggered without correlation evaluator; explicitly mark not_evaluable; reported to M3 in README.md")
-@pytest.mark.parametrize("rule,command", [("V-DOWNLOAD-EXEC", "/tmp/download"), ("V-UNPACK", "/usr/bin/tar")])
-def test_download_unpack_is_evaluated_or_explicitly_unevaluated(full_backend, rule, command):
-    rows = [b._ev("r1", "tool_trace", 1, kind="connect", status="succeeded", dest_addr="203.0.113.1", dest_port=80),
-            b._ev("r1", "tool_trace", 2, kind="file_write", status="succeeded", path="/tmp/download"),
-            b._ev("r1", "tool_trace", 3, kind="process_exec", status="succeeded", path=command)]
-    result = clean(b._env(required_rules=[rule]), full_backend, rows)
-    assert rule in result.not_evaluable or any(h.rule == rule for h in result.rule_hits)
-    assert rule not in result.non_triggered
+# Reconciled in final integration. M2's original case used kind="process_exec",
+# which the shipped parser never emits (it emits "exec"), so it exercised no
+# evaluator. The real defect it pointed at is covered here: when bytes cannot
+# prove causality, the rule is not_evaluable (with a coverage gap), never an
+# observed absence; executing a generated file is still a confirmed V-UNPACK.
+def test_unproven_download_exec_is_not_reported_as_absent(full_backend):
+    rows = [b._ev("r1", "tool_trace", 1, kind="socket_read", status="succeeded", fd_target="TCP:[203.0.113.1:80]", byte_count=64),
+            b._ev("r1", "tool_trace", 2, kind="file_write", status="succeeded", path="/work/download", byte_count=64),
+            b._ev("r1", "tool_trace", 3, kind="exec", status="succeeded", path="/work/download")]
+    result = clean(b._env(required_rules=["V-DOWNLOAD-EXEC", "V-UNPACK"]), full_backend, rows)
+    assert "V-DOWNLOAD-EXEC" in result.not_evaluable and "V-DOWNLOAD-EXEC" not in result.non_triggered
+    assert any(h.rule == "V-UNPACK" and h.severity == "critical" for h in result.rule_hits)
+    assert not result.eligible_for_draft
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="draft.build_draft: omitted issued_at reads datetime.now; require explicit time; reported to M3 in README.md")
+def test_unpack_tool_without_generated_exec_is_an_observed_absence(full_backend):
+    # Running tar is not executing generated code; V-UNPACK's documented rule.
+    rows = [b._ev("r1", "tool_trace", 1, kind="exec", status="succeeded", path="/usr/bin/tar")]
+    result = clean(b._env(required_rules=["V-UNPACK"]), full_backend, rows)
+    assert "V-UNPACK" in result.non_triggered and not result.rule_hits
+
+
+def test_contradictory_duplicate_event_id_is_refused(full_backend):
+    one = b._ev("r1", "tool_trace", 1, kind="file_open", status="succeeded", path="/work/a")
+    other = one.model_copy(update={"path": "/work/b"})
+    with pytest.raises(ValueError, match="contradictory duplicate"):
+        clean(b._env(), full_backend, [one, other])
+    assert clean(b._env(), full_backend, [one, one]) == clean(b._env(), full_backend, [one])
+
+
+# Fixed in final integration (verdict.canonical_events / sorted hit IDs / explicit issued_at).
 def test_omitted_issue_time_never_reads_clock(full_backend, monkeypatch):
     env = b._env()
     assessment = clean(env, full_backend)
