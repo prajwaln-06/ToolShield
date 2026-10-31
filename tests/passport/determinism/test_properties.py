@@ -195,6 +195,8 @@ def purity_violations(source):
             name = dotted(node.func if isinstance(node, ast.Call) else node)
             if name in {"open", "builtins.open", "datetime.datetime.now", "datetime.now", "uuid.uuid4", "uuid4", "os.environ"} or name.startswith("os.environ."):
                 violations.append(name)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in {"open", "read_text", "read_bytes", "write_text", "write_bytes"}:
+            violations.append(node.func.attr)
     return violations
 
 
@@ -204,7 +206,7 @@ def test_ast_purity_guard(module):
 
 
 def test_guard_catches_aliases():
-    for source in ("from datetime import datetime as dt\nx=dt.now()", "from uuid import uuid4 as u\nx=u()", "import os as o\nx=o.environ['X']", "open('x')", "import socket"):
+    for source in ("from datetime import datetime as dt\nx=dt.now()", "from uuid import uuid4 as u\nx=u()", "import os as o\nx=o.environ['X']", "open('x')", "import socket", "Path('x').open()", "Path('x').read_text()"):
         assert purity_violations(source)
 
 
