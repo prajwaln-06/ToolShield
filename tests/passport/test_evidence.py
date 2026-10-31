@@ -90,6 +90,10 @@ def test_real_run_writes_verifiable_manifest_and_tamper_is_detected(chamber: Cha
     paths = config.PassportPaths(home=tmp_path / "home")
     spec = CandidateSpec(artifact_dir=art, launch=["python", "-I", "/artifact/server.py"],
                          seed_files={".env": f"TOKEN={marker}"}, canaries=[marker])
+    # This regression specifically exercises the retained interim backend's
+    # limited setup attribution. New supervisor attribution has separate tests.
+    chamber = Chamber(docker=chamber.docker, image_id=chamber.reviewed_image_id(),
+                      collector_backend='shell-strace-v1')
     r = chamber.detonate(spec, run_id="ev-" + uuid.uuid4().hex[:8], deadline=30, paths=paths)
     assert r.status == "COMPLETED" and canonical.is_full_digest(r.manifest_digest)
     run_dir = paths.run_dir(r.run_id)

@@ -308,3 +308,70 @@ lanes once `run_lane.py` lands.
 Still open: **T6** (10/10 reliability with M2's `run_lane.py`) and **T8** (real
 Claude AT-12/13/14/16, needs M3's real passports). `main` merge is **local, not
 pushed** — awaiting the operator's go to push `main` + the tag.
+## Round 2 — Member 3 Phase 1 (2026-10-31)
+
+The earlier handoff above is historical. On `r2/m3-evidence`, the trusted
+`supervisor-v1` collector and host-side register/assess/draft workflow are now
+implemented. See **[PASSPORT_M3_PHASE1.md](PASSPORT_M3_PHASE1.md)** for the
+interface contract, actual limits, commands, requirement/test mapping and final
+validation evidence.
+
+Implementation commits: `6eaa0ab` (collector), `76ade5f` (assessment/drafting),
+`37d25e9` (root-private collector control inputs). They are local, not merged
+or pushed by this task. The new collector has real-container tests for bounded
+capture, verified completion, protocol/diagnostic separation, setup/action
+attribution, evidence isolation and descendant cleanup. The interim backend is
+retained explicitly, with its old admission refusal unchanged.
+
+Default P0 assessments still cannot issue a passport: required live/A-B and
+behavioural rules remain incomplete, as do several broader normalization
+capabilities. Adding a raw channel never automatically implements a rule.
+This round does not claim live Gemini, a real default-P0 passport, a gateway,
+or real-Claude acceptance. Member 4's interface is documented for team review,
+not represented as externally agreed.
+
+Final passport verification at code commit `37d25e9`: **259 passed, 2 skipped,
+0 failed** in 261 s, using the rebuilt real Docker image. Fresh legacy
+regression during implementation: **1013 passed, 9 skipped, 0 failed** in
+712 s (not repeated at the final code commit). Raw results, immutable image
+identity and a verified benign dev-probe export are under
+`artifacts/passport/m3/`; exact hashes/totals are in `validation.json`.
+No Gemini calls were made. Post-test inventory found no remaining chamber
+or cell-labelled containers. Full details and skip reasons are in the M3
+handoff linked above.
+
+## Round 2 — Member 3 Phase 2 (2026-11-01)
+
+Code: `d5549db` (interactive v2 chamber, evidence correlations, profiles,
+host Gemini roles, live assessment and M4 binding handoff), followed by
+`1b77ca3` (preserve confirmed steering when later examination coverage is
+missing). Full details, commands, contracts, limits and owner dependencies:
+**[PASSPORT_M3_PHASE2.md](PASSPORT_M3_PHASE2.md)**.
+
+Final passport suite: **296 passed, 8 skipped, 0 failed** (358.23 s), with real
+Docker. Fresh legacy suite: **1013 passed, 9 skipped, 0 failed** (866.66 s).
+M1 A1 and clean-twin controls: **2 passed** using published corpus `168162c`
+unchanged inside containers. M4 `8e0be95` binding/metadata checks pass against
+a newly issued real passport, including tamper denial; no gateway was run.
+
+The default live cohort proves CLEAN/COMPLETE → explicit full-digest CLI
+approval → real ACTIVE, then deterministic suspension and a successful Warden
+call. All five roles made successful real calls. Live synthetic transfer is
+MALICIOUS with V-CANARY-ACCESS/V-EXFIL and cannot be drafted. Real 404/429/504,
+budget and missing-evidence paths remain inadmissible.
+
+**Fresh post-fix live steering acceptance remains unavailable**, not passed:
+the last Twin request returned 504. A preceding complete real six-trial cohort
+recorded 3/3 affected A and 0/3 B. Reverified raw evidence under the repaired
+classifier retains V-STEER as MALICIOUS/INCOMPLETE; this is explicitly labelled
+recorded-live reevaluation. All failed live attempts remain in local XML/logs.
+The complete live suite is therefore not represented as green.
+
+Remaining team work: align M1/M4 workspace and safety-marker provisioning;
+resolve Node JIT execution-evidence/real skill-examination limitations; run
+fresh steering acceptance when Vertex is available; complete the owners'
+gateway/UI, independent lanes and real-Claude AT-12/AT-13. No whole-Phase-2 or
+four-attack reliability claim is made. Local public evidence and exact hashes:
+`artifacts/passport/m3-phase2/validation.json`. No private key was exported;
+post-test inventory has no chamber/cell containers or chamber networks. The
+pre-existing `.pytest-current-temp/` is untouched. Nothing was pushed/merged.

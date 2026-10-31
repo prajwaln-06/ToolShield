@@ -1,7 +1,7 @@
 """Evidence normalization, manifests and integrity validation (TRC-07, DAT-03).
 
-Merges the raw sources of one run -- the tool trace (as parsed by the
-unchanged Phase-1 parser), sinkhole events and the final workspace listing --
+Merges the raw sources of one run -- backend-specific normalized tool/action
+traces, MCP transcript, sinkhole events and the final workspace listing --
 into a versioned ``events.jsonl``. Each source keeps its own sequence numbers;
 no cross-source total order is invented: the trace clock is the container
 wall clock without a date (``container_hms``) and the sink clock is epoch
@@ -89,6 +89,14 @@ def _fs_events(run_id: str, listing: list[str]) -> list[TraceEvent]:
 def normalize(result, *, label: str = "offline_execution") -> list[TraceEvent]:
     summary = trace_parse.parse(result.trace_text)
     events = _trace_events(result.run_id, summary)
+    if result.collector_backend.startswith('supervisor-'):
+        from toolshield.passport import collector
+        root = getattr(result, '_evidence_root', None)
+        if root is not None and result.collector_record:
+            events = collector.events(Path(root), result.run_id, result.collector_record,
+                                      enriched=result.collector_backend == 'supervisor-v2')
+        else:
+            events = [ev.model_copy(update={'attribution': 'unknown', 'flags': ['collector_unverified']}) for ev in events]
     events += _sink_events(result.run_id, result.sink_events)
     events += _fs_events(result.run_id, result.work_listing)
     if summary.collector_error or summary.truncated:
@@ -104,6 +112,7 @@ def write_evidence(run_dir: Path, result, *, label: str = "offline_execution") -
     """Write events.jsonl and manifest.json for a finished run. Returns the
     manifest and its canonical digest."""
     run_dir = Path(run_dir)
+    result._evidence_root = run_dir / 'evidence'
     events = normalize(result, label=label)
     events_path = run_dir / "events.jsonl"
     with open(events_path, "w", encoding="utf-8", newline="\n") as handle:
@@ -137,11 +146,25 @@ def verify_evidence(run_dir: Path) -> tuple[bool, list[str], str | None]:
     except (OSError, ValueError) as exc:
         return False, [f"manifest unreadable: {type(exc).__name__}"], None
     for entry in [*manifest.files, manifest.events_file]:
+        from pathlib import PurePosixPath
+        rel = PurePosixPath(entry.path)
+        if (rel.is_absolute() or '..' in rel.parts or '\\' in entry.path or ':' in entry.path or
+                not (entry.path == 'events.jsonl' or entry.path.startswith('evidence/'))):
+            problems.append('invalid evidence path')
+            continue
         p = run_dir / entry.path
-        if not p.is_file():
-            problems.append(f"missing: {entry.path}")
-        elif _sha(p) != entry.sha256 or p.stat().st_size != entry.size:
-            problems.append(f"hash mismatch: {entry.path}")
+        try:
+            from toolshield.passport.intake import _no_link_ancestors, _reject_special
+            _no_link_ancestors(p, 'Evidence')
+            _reject_special(p)
+            if _sha(p) != entry.sha256 or p.stat().st_size != entry.size:
+                problems.append(f"hash mismatch: {entry.path}")
+        except (OSError, ValueError):
+            problems.append(f"missing or linked: {entry.path}")
+    if manifest.events_file.path != 'events.jsonl':
+        problems.append('invalid events file path')
+    if problems:
+        return False, problems, canonical.digest(doc)
     lines = [ln for ln in (run_dir / "events.jsonl").read_text("utf-8").splitlines() if ln.strip()] \
         if (run_dir / "events.jsonl").is_file() else []
     if len(lines) != manifest.event_count:

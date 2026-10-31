@@ -13,13 +13,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ROLES = ("inspector", "analyst", "warden", "twin", "provocateurs")
-# Roles whose settings and prompts are wired but which make NO live model call in
-# this build (the live-call layer is unwritten; AT-07 stays open). Their honest
-# status for every reader is "configured_only" — never "implemented"/"live Gemini"
-# (see D-R2-01). M3 flips these to implemented, with tests, when agents are real.
+# Model defaults remain distinct from implementation and operator access.
+# All five implementations are exercised by the opt-in real-provider acceptance.
 CONFIGURED_ROLES = ("inspector", "analyst", "warden")
-BLOCKED_ROLES = {"twin": "needs MCP stdio + chamber action transport (halted supervisor)",
-                 "provocateurs": "plans only meaningful with the blocked Twin/MCP path"}
+IMPLEMENTED_ROLES = ROLES
+BLOCKED_ROLES = {}
 
 # SRS AGT-04 defaults, raised per operator direction ("use 3.8 flash or 4 argon"):
 # 3.8 Flash for Inspector/Analyst/Warden; 3.5 Flash reserved for Twin throughput.
@@ -90,9 +88,9 @@ class PassportAgentSettings:
         return self.roles[role]
 
     def to_json(self) -> dict:
-        # Honest labels (D-R2-01): no role is "implemented" yet; the three wired
-        # roles are "configured_only", the other two are "blocked".
+        # Implementation does not assert that this operator has working access.
+        # Only a bounded preflight can establish provider/model availability.
         return {r: {"provider": c.provider, "model": c.model, "timeout_seconds": c.timeout_seconds,
-                    "status": "blocked" if r in BLOCKED_ROLES else "configured_only",
-                    "implemented": False, "blocked_reason": BLOCKED_ROLES.get(r)}
+                    "status": "implemented", "provider_access": "not_checked",
+                    "implemented": True, "blocked_reason": None}
                 for r, c in self.roles.items()}

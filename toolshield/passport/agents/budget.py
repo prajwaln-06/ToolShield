@@ -46,7 +46,32 @@ class SharedBudget:
     requests: int = 0
     tokens: int = 0
     roles: dict = field(default_factory=dict)
-    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+    _lock: threading.RLock = field(default_factory=threading.RLock, repr=False)
+    _pending: dict = field(default_factory=dict, repr=False)
+    _serial: int = 0
+    _monotonic_start: float = field(default_factory=time.monotonic, repr=False)
+
+    @property
+    def remaining_seconds(self):
+        return max(0, min(self.limits['deadline_seconds'] - (time.time() - self.started_at),
+                          self.limits['deadline_seconds'] - (time.monotonic() - self._monotonic_start)))
+
+    def reserve_call(self, role: str, token_ceiling: int):
+        with self._lock:
+            if token_ceiling < 1 or self.tokens + sum(self._pending.values()) + token_ceiling > self.limits['max_tokens']:
+                raise BudgetExceeded('shared token reservation exhausted')
+            self.reserve(role)
+            self._serial += 1
+            self._pending[self._serial] = token_ceiling
+            return self._serial
+
+    def finish_call(self, ticket, role, *, prompt, candidates, thoughts, total, seconds, failed=False):
+        with self._lock:
+            ceiling = self._pending.pop(ticket)
+            self.record(role, prompt=prompt, candidates=candidates, thoughts=thoughts, total=total,
+                        seconds=seconds, failed=failed)
+            if total > ceiling or self.tokens > self.limits['max_tokens']:
+                raise BudgetExceeded('provider usage exceeded reserved budget')
 
     @property
     def limits(self) -> dict:
@@ -55,7 +80,7 @@ class SharedBudget:
     def reserve(self, role: str) -> None:
         with self._lock:
             lim = self.limits
-            if time.time() - self.started_at > lim["deadline_seconds"]:
+            if self.remaining_seconds <= 0:
                 raise BudgetExceeded("shared artifact deadline exceeded")
             if self.requests >= lim["max_requests"]:
                 raise BudgetExceeded("shared model request budget exhausted")

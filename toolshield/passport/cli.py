@@ -1,8 +1,8 @@
 """`toolshield passport ...` operator commands (CLI-01, partial for P0 Phase 1).
 
-Phase-1 surface: chamber build/check, intake, detonate. Later phases add xray,
-verdict, draft, approve, show, revoke, gateway, host-config, incidents,
-scoreboard and replay. Secret values never appear in generated output (CLI-02).
+Includes chamber/intake, X-ray, registration, offline/live assessment and stored
+draft/approval lifecycle. Gateway, scoreboard and replay remain separate work.
+Secret values never appear in generated commands (CLI-02).
 """
 from __future__ import annotations
 
@@ -40,6 +40,16 @@ def configure(commands) -> None:
     xray_cmd = sub.add_parser("xray", help="Static heuristic pre-pass over a frozen snapshot (never executes it)")
     xray_cmd.add_argument("--source", required=True, help="A frozen source snapshot directory")
 
+    register_cmd = sub.add_parser('register', help='Register an operator tool definition against a sealed source')
+    register_cmd.add_argument('--spec', required=True, help='tp-tool-spec/1 JSON file (operator input)')
+    assess_cmd = sub.add_parser('assess', help='Run supported real workloads and persist the verified assessment')
+    assess_cmd.add_argument('tool_id')
+    assess_cmd.add_argument('--budget', choices=['demo', 'full'], default='demo')
+    assess_cmd.add_argument('--mode', choices=['offline_execution', 'live_model'], default='offline_execution')
+    draft_cmd = sub.add_parser('draft', help='Build an unsigned stored draft from an eligible saved assessment')
+    draft_cmd.add_argument('assessment_id')
+    draft_cmd.add_argument('--approved-by', default='operator')
+
     sub.add_parser("schemas", help="Export versioned JSON schemas for the data contracts")
 
     key = sub.add_parser("key", help="Create (if absent) and show the operator Ed25519 signing key id")
@@ -76,8 +86,45 @@ def _dispatch(args) -> None:
     handlers = {"chamber": _chamber, "intake": _intake, "detonate": _detonate, "schemas": _schemas,
                 "xray": _xray, "key": _key, "approve": _approve, "show": _show, "revoke": _revoke,
                 "incidents": _incidents, "gateway": _gateway, "host-config": _host_config,
-                "install-skill": _install_skill, "reconcile-skills": _reconcile_skills}
+                "install-skill": _install_skill, "reconcile-skills": _reconcile_skills,
+                "register": _assessment_command, "assess": _assessment_command,
+                "draft": _assessment_command}
     handlers[args.passport_command](args)
+
+
+def _assessment_command(args):
+    from toolshield.passport import assess, canonical, draft
+    from toolshield.passport.dockercli import DockerError
+    try:
+        if args.passport_command == 'register':
+            path = Path(args.spec)
+            if not path.is_file() or path.stat().st_size > 262144:
+                raise assess.AssessmentError('tool specification missing or oversized')
+            tool = assess.register(assess.ToolSpec.model_validate(canonical.loads(path.read_bytes())))
+            _print({'tool_id': tool.spec.tool_id, 'registered': True, 'subject': tool.subject.model_dump()})
+        elif args.passport_command == 'assess':
+            result = assess.assess(args.tool_id, budget=args.budget, mode=args.mode)
+            _print({'assessment_id': result.assessment_id, 'mode': result.mode,
+                    'verdict': result.assessment.verdict, 'coverage': result.assessment.coverage,
+                    'eligible_for_draft': result.assessment.eligible_for_draft,
+                    'coverage_gaps': result.assessment.coverage_gaps,
+                    'runs': [r.model_dump() for r in result.runs]})
+            if result.assessment.coverage != 'COMPLETE' or result.assessment.verdict != 'CLEAN':
+                raise SystemExit(6)
+        else:
+            body = assess.create_draft(args.assessment_id, approved_by=args.approved_by)
+            digest = draft.draft_digest(body)
+            _print({'passport_id': body.passport_id, 'status': 'Draft', 'digest': digest,
+                    'approval_command': f'toolshield passport approve --passport-id {body.passport_id} --digest {digest}'})
+    except draft.DraftError as exc:
+        _print({'error': 'ASSESSMENT_NOT_ADMISSIBLE', 'reason': str(exc)[:1000]})
+        raise SystemExit(6)
+    except DockerError as exc:
+        _print({'error': 'CHAMBER_UNAVAILABLE', 'reason': str(exc)[:1000]})
+        raise SystemExit(3)
+    except (ValueError, OSError) as exc:
+        _print({'error': 'INVALID_ASSESSMENT_INPUT', 'reason': str(exc)[:1000]})
+        raise SystemExit(2)
 
 
 def _xray(args) -> None:
@@ -86,8 +133,9 @@ def _xray(args) -> None:
 
 
 def _schemas(args) -> None:
-    from toolshield.passport import models
+    from toolshield.passport import models, assess
     names = models.export_schemas(Path(__file__).resolve().parent / "schemas")
+    names += assess.export_schemas(Path(__file__).resolve().parent / 'schemas')
     _print({"exported": names})
 
 
@@ -105,6 +153,14 @@ def _approve(args) -> None:
     from toolshield.passport.sign import Signer
     paths = config.PassportPaths()
     body, assessment, runs, backend = draft.load_draft(paths, args.passport_id)
+    if backend.startswith('supervisor-'):
+        from toolshield.passport import assess
+        try:
+            assess.verify_draft_source(paths, body, assessment, runs)
+        except (ValueError, OSError) as exc:
+            _print({'passport_id': body.passport_id, 'approved': False,
+                    'reasons': ['verified assessment unavailable: ' + str(exc)[:500]]})
+            raise SystemExit(6)
     decision = draft.admission_check(body, assessment, runs, backend)
     if not decision.ok:
         _print({"passport_id": body.passport_id, "approved": False, "reasons": decision.reasons})

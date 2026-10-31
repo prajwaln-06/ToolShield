@@ -1,5 +1,10 @@
 # ToolPassport — Handoff (continuation from `main@47349bf`)
 
+> Historical snapshot at `b32d3f4`. For the current M3 implementation, live
+> admission results and remaining team dependencies, read
+> [Member 3 Phase 2](PASSPORT_M3_PHASE2.md). Statements below describe the older
+> build and are retained as its audit history.
+
 Written for: the next engineer or agent picking up ToolPassport, and the
 project owner deciding what to do about the blocked component.
 

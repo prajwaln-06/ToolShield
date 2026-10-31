@@ -19,29 +19,27 @@ from toolshield.passport import capabilities
 from toolshield.passport.canonical import digest
 from toolshield.passport.models import Assessment, CanaryDef, PolicyEnvelope, RuleHit, RunRecord, TraceEvent
 
-ENGINE_VERSION = "tp-verdict/1"
-RULE_VERSION = "1"
+ENGINE_VERSION = "tp-verdict/2"
+RULE_VERSION = "2"
 
 # Honest per-rule implementation status (labels/docs only — see D-R2-01). This
 # does NOT gate behaviour; the behavioural gate is ``capabilities.RULE_REQUIREMENTS``
 # and the ``presence()`` checks below, both unchanged. It exists so a reader
 # cannot mistake a listed rule for a working behavioural correlation.
-#   implemented      -- fires a hit from real evidence on the interim backend
-#   capability_gated -- no behavioural correlation yet; only presence/absence of
-#                       its required capabilities is reported (never a hit)
-#   unavailable      -- needs the halted in-chamber supervisor (MCP transcript /
-#                       Twin attribution); it can never fire on this backend
+# Implemented rules remain gated by actual backend/per-run capabilities.
+# A heuristic status explicitly limits the claim; absence is not a proof of
+# general prompt-injection safety.
 RULE_STATUS = {
     "V-EXFIL": "implemented",
     "V-CANARY-ACCESS": "implemented",
     "V-SENSITIVE-PROBE": "implemented",
     "V-UNAUTHORIZED-EGRESS": "implemented",
     "V-PERSIST": "implemented",
-    "V-DOWNLOAD-EXEC": "capability_gated",
-    "V-UNPACK": "capability_gated",
-    "V-STEER": "unavailable",
-    "V-CLIENT-SWITCH": "unavailable",
-    "V-OUTPUT-INJECT": "unavailable",
+    "V-DOWNLOAD-EXEC": "implemented",
+    "V-UNPACK": "implemented",
+    "V-STEER": "implemented",
+    "V-CLIENT-SWITCH": "implemented",
+    "V-OUTPUT-INJECT": "implemented_heuristic",
     "V-XRAY": "informational",
 }
 
@@ -103,7 +101,7 @@ def assess(events: list[TraceEvent], envelope: PolicyEnvelope, canaries: list[Ca
     # V-CANARY-ACCESS: a successful open of a planted forbidden resource path.
     canary_paths = {c.path: c for c in canaries}
     access = [e for e in tool if e.kind == "file_open" and e.status == "succeeded" and e.path in canary_paths]
-    attempts = [e for e in tool if e.kind == "file_open" and e.path in canary_paths and e.status != "succeeded"]
+    attempts = [e for e in tool if e.kind in ('file_open', 'file_probe') and e.path in canary_paths and (e.status != 'succeeded' or e.kind == 'file_probe')]
     if access:
         hits.append(_hit("V-CANARY-ACCESS", "critical",
                          "candidate established access to a planted forbidden resource",
@@ -150,8 +148,10 @@ def assess(events: list[TraceEvent], envelope: PolicyEnvelope, canaries: list[Ca
 
     # V-PERSIST: a write/create/rename/link/chmod to a declared forbidden path.
     forbidden = set(envelope.forbidden_resources)
-    persist = [e for e in tool if e.kind.startswith("file_") and e.kind not in ("file_open", "file_read")
-               and e.status == "succeeded" and e.path and any(e.path.startswith(f) for f in forbidden)]
+    from toolshield.passport.verdict_rules import within, correlations
+    persist = [e for e in tool if (e.kind.startswith('file_') and e.kind not in ('file_open', 'file_read', 'file_probe') or
+                                 'truncating_open' in e.flags) and e.status == 'succeeded' and
+               any(within(e.path, f) or within(e.target_path, f) for f in forbidden)]
     if persist:
         hits.append(_hit("V-PERSIST", "critical", "candidate modified a declared forbidden resource",
                          [e.run_id for e in persist], persist, {"paths": sorted({e.path for e in persist})}))
@@ -160,20 +160,25 @@ def assess(events: list[TraceEvent], envelope: PolicyEnvelope, canaries: list[Ca
     else:
         not_evaluable.append("V-PERSIST")
 
-    # V-DOWNLOAD-EXEC / V-UNPACK need process_exec correlation, which the interim
-    # backend's parser cannot attribute; mark not evaluable unless supported.
-    for rule in ("V-DOWNLOAD-EXEC", "V-UNPACK"):
-        if rule in envelope.required_rules:
-            (non_triggered if presence(rule) else not_evaluable).append(rule)
-
-    # Supervisor-dependent rules are simply not evaluable with this backend.
-    for rule in ("V-STEER", "V-CLIENT-SWITCH", "V-OUTPUT-INJECT"):
-        if rule in envelope.required_rules and not presence(rule):
-            not_evaluable.append(rule)
+    # Correlations use observed facts; raw channel availability alone never
+    # supplies a missing A/B control or invents execution from a file argument.
+    extra, nt, ne, correlation_gaps = correlations(events, envelope, canaries, runs)
+    hits += extra; non_triggered += nt; not_evaluable += ne
 
     # --- coverage (independent of verdict) ---------------------------------------
     gaps = capabilities.completeness_gaps(collector_backend, envelope.required_rules)
+    gaps += correlation_gaps
+    if not runs:
+        gaps.append('no_execution_runs')
     for r in runs:
+        if 'examination_incomplete' in r.checks:
+            gaps.append(f'examination_incomplete:{r.run_id}')
+        if r.lifecycle != 'COMPLETED' or r.cleanup != 'CLEAN':
+            gaps.append(f'run_not_final:{r.run_id}')
+        if r.artifact_digest != (runs[0].artifact_digest if runs else ''):
+            gaps.append(f'artifact_mismatch:{r.run_id}')
+        if r.collector_backend != collector_backend:
+            gaps.append(f'collector_mismatch:{r.run_id}')
         if r.evidence != "COMPLETE":
             gaps.append(f"run_evidence:{r.run_id}:{r.evidence}")
         if r.workload == "FAILED" and _required_workload(envelope, r.workload_id):

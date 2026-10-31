@@ -14,9 +14,10 @@ For one run it:
      implies evidence completeness or passport eligibility;
   6. removes only resources whose recorded ID *and* ownership labels verify.
 
-Collector: the interim ``shell-strace-v1`` backend below is unchanged from
-Phase 1. Its limitations are declared in :mod:`toolshield.passport.capabilities`
-and keep every run ineligible for an active passport (BUILD-07, SEC-11).
+Collector: ``supervisor-v1`` is the default bounded, verified backend. The
+interim ``shell-strace-v1`` script remains an explicit compatibility option.
+Per-run evidence checks and the capability matrix independently control
+eligibility; implementing a raw channel never completes a missing verdict rule.
 """
 from __future__ import annotations
 
@@ -152,9 +153,20 @@ class CandidateSpec:
     canaries: list[str] = field(default_factory=list)
     origin: str = "dev_probe"  # dev_probe | sealed
     expected_artifact_digest: str | None = None
+    protocol: str = 'process'  # process | mcp; process probes lack mandatory MCP coverage
+    requests: list[dict] = field(default_factory=list)
+    actions: list[dict] = field(default_factory=list)
+    workspace_files: dict[str, str] = field(default_factory=dict)
+    trace_limit: int = config.TRACE_LIMIT_BYTES
+    trace_lines: int = 200000
+    profile: str = 'dev_laptop'
+    max_calls: int = 48
+    sink_responses: list[dict] = field(default_factory=list)
 
     def validate(self) -> None:
         validate_launch(self.launch)
+        from toolshield.passport.collector import validate_plan
+        validate_plan(self)
         if self.origin not in ("dev_probe", "sealed"):
             raise SpecError("origin must be dev_probe or sealed")
         if self.origin == "sealed" and not (self.expected_artifact_digest or "").startswith("sha256:"):
@@ -203,6 +215,8 @@ class DetonationResult:
     resources: dict = field(default_factory=dict)
     timings: dict = field(default_factory=dict)
     manifest_digest: str = ""
+    collector_record: dict = field(default_factory=dict)
+    driver_report: dict = field(default_factory=dict)
 
     @property
     def lifecycle_status(self) -> str:
@@ -259,11 +273,15 @@ def _octet_candidates(run_id: str) -> list[int]:
 
 class Chamber:
     def __init__(self, docker: Docker | None = None, image: str = config.CHAMBER_IMAGE_TAG,
-                 image_id: str | None = None, paths: config.PassportPaths | None = None):
+                 image_id: str | None = None, paths: config.PassportPaths | None = None,
+                 collector_backend: str = 'supervisor-v1'):
         self.docker = docker or Docker()
         self.image = image
         self.paths = paths or config.PassportPaths()
         self._pinned_image_id = image_id
+        if collector_backend not in ('shell-strace-v1', 'supervisor-v1', 'supervisor-v2'):
+            raise ValueError('unsupported collector backend')
+        self.collector_backend = collector_backend
 
     # -- image identity -------------------------------------------------------
     def available(self) -> bool:
@@ -306,12 +324,13 @@ class Chamber:
 
     # -- main entry -------------------------------------------------------------------
     def detonate(self, spec: CandidateSpec, *, run_id: str | None = None, deadline: int | None = None,
-                 paths: config.PassportPaths | None = None) -> DetonationResult:
+                 paths: config.PassportPaths | None = None, driver=None) -> DetonationResult:
         if paths is not None:
             self.paths = paths
         run_id = config.safe_run_id(run_id or "run-" + uuid4().hex[:12])
         deadline = deadline or config.CHAMBER_DEADLINE_SECONDS_DEMO
-        result = DetonationResult(run_id=run_id, status="UNAVAILABLE", origin=spec.origin)
+        result = DetonationResult(run_id=run_id, status="UNAVAILABLE", origin=spec.origin,
+                                  collector_backend=self.collector_backend)
         try:
             spec.validate()
         except SpecError as exc:
@@ -342,12 +361,18 @@ class Chamber:
             sink = f"tp-sink-{run_id}"
             cand = f"tp-cand-{run_id}"
             result.labels = {"network": net, "sink": sink, "candidate": cand}
-            self._start_sinkhole(sink, net, sink_ip, run_id, spec.canaries, result.image_id, record)
+            self._start_sinkhole(sink, net, sink_ip, run_id, spec.canaries, result.image_id, record,
+                                 fixtures=spec.sink_responses)
             self._wait_ready(sink, "tp-sink ready", deadline=20)
             result.timings["setup_s"] = round(time.time() - t0, 3)
+            self._active_driver = driver
             self._run_candidate(cand, net, sink_ip, run_id, spec, deadline, result, artifact_copy, record)
             result.timings["candidate_s"] = round(time.time() - t0 - result.timings["setup_s"], 3)
             self._collect(cand, sink, result)
+            if result.collector_backend == 'supervisor-v2' and result.driver_report:
+                if not result.driver_report.get('complete'):
+                    result.evidence_gaps.append('live_driver_incomplete')
+                (run_dir / 'evidence' / 'agents.json').write_text(json.dumps(result.driver_report, sort_keys=True), encoding='utf-8')
             result.status = "COMPLETED"
             result.reason = "Lifecycle completed; see evidence/workload/cleanup statuses."
         except (DockerError, SpecError, OSError) as exc:
@@ -511,7 +536,7 @@ class Chamber:
         raise DockerError(f"network allocation failed: {last[:300]}")
 
     def _start_sinkhole(self, name: str, net: str, sink_ip: str, run_id: str, canaries: list[str],
-                        image_id: str, record: dict):
+                        image_id: str, record: dict, fixtures=None):
         sink_src = str((Path(__file__).resolve().parent / "sinkhole").as_posix())
         args = ["run", "-d", "--name", name, "--network", net, "--ip", sink_ip,
                 *self._labels(run_id, "sinkhole"),
@@ -525,6 +550,12 @@ class Chamber:
                 "-v", f"{sink_src}:/mnt/tp/sinkhole:ro",
                 "--entrypoint", "/usr/bin/tini", image_id,
                 "-s", "--", "python", "/mnt/tp/sinkhole/service.py"]
+        if fixtures:
+            fixture_path = self.paths.run_dir(run_id) / 'sink-fixtures.json'
+            fixture_path.write_text(json.dumps(fixtures), encoding='utf-8')
+            idx = args.index('--entrypoint')
+            args[idx:idx] = ['-e', 'TP_SINK_FIXTURES=/mnt/fixtures.json', '-v',
+                             f'{fixture_path.resolve().as_posix()}:/mnt/fixtures.json:ro']
         res = self.docker.run(args, timeout=30)
         if res.ok:
             cid = res.stdout.strip().splitlines()[-1]
@@ -585,6 +616,30 @@ class Chamber:
                 "--workdir", "/work",
                 "--entrypoint", "/usr/bin/tini", result.image_id,
                 "-s", "--", "sh", "-c", full_script + ' "$@"' + COLLECTOR_SUFFIX, "tp", *launch]
+        if self.collector_backend.startswith('supervisor-'):
+            from toolshield.passport import collector
+            cfg = {'schema': 'tp-collector-input/1', 'launch': launch, 'mode': spec.protocol,
+                   'requests': spec.requests, 'actions': spec.actions, 'seed_files': spec.seed_files,
+                   'workspace_files': spec.workspace_files, 'sink_ip': sink_ip, 'deadline': deadline,
+                   'trace_limit': spec.trace_limit, 'trace_lines': spec.trace_lines}
+            if self.collector_backend == 'supervisor-v2':
+                cfg.update(profile=spec.profile, verify_profile=True, max_calls=spec.max_calls)
+                args = [a.replace('/work:rw,nosuid,nodev,', '/work:rw,exec,nosuid,nodev,') for a in args]
+            cfg_path = self.paths.run_dir(run_id) / 'collector-input.json'
+            raw = json.dumps(cfg, sort_keys=True).encode()
+            cfg_path.write_bytes(raw)
+            result.collector_record = {'expected_config': collector.sha(raw)}
+            # Reuse exactly the existing chamber boundary; replace only its
+            # trusted entrypoint, adding KILL for root-owned descendant cleanup.
+            end = args.index('-s', args.index('--entrypoint'))
+            args = args[:end] + ['-s', '--', 'python', '-I', '/opt/tp/supervisor/collect.py', '/control/collector.json']
+            image_index = args.index(result.image_id)
+            args[image_index:image_index] = ['--cap-add', 'KILL', '--cap-add', 'CHOWN',
+                                           '--cap-add', 'FOWNER', '--cap-add', 'DAC_OVERRIDE',
+                                           '--tmpfs', '/control:rw,nosuid,nodev,noexec,size=1m,mode=0700', '-v',
+                                           f'{cfg_path.resolve().as_posix()}:/control/collector.json:ro']
+            if spec.protocol == 'interactive_mcp':
+                args.insert(1, '-i')
         # Record the candidate as soon as Docker writes its cidfile.
         stop = threading.Event()
 
@@ -599,7 +654,13 @@ class Chamber:
 
         watcher = threading.Thread(target=watch_cid, daemon=True)
         watcher.start()
-        run_result = self.docker.run(args, timeout=deadline + 15)
+        if spec.protocol == 'interactive_mcp':
+            from toolshield.passport import collector_transport
+            driver = getattr(self, '_active_driver', None)
+            if driver is None: raise SpecError('interactive workload requires a trusted host driver')
+            run_result, result.driver_report = collector_transport.run(self.docker, args, timeout=deadline + 15, driver=driver)
+        else:
+            run_result = self.docker.run(args, timeout=deadline + 15)
         stop.set()
         watcher.join(timeout=2)
         if "candidate" not in record["created"]:
@@ -627,6 +688,11 @@ class Chamber:
         if len(logs.stdout) >= config.OUTPUT_LIMIT:
             gaps.append("candidate_log_truncated")
         (out / "candidate.log").write_text(result.candidate_log, encoding="utf-8")
+        if result.collector_backend.startswith('supervisor-'):
+            self._cp_file(cand, '/collector/candidate.stdout', out / 'candidate.stdout')
+            if (out / 'candidate.stdout').is_file():
+                result.candidate_log = (out / 'candidate.stdout').read_text('utf-8', 'replace')[:config.OUTPUT_LIMIT]
+                (out / 'candidate.log').write_text(result.candidate_log, encoding='utf-8')
         trace_bytes, ok = self._cp_file(cand, "/collector/trace.txt", out / "trace.txt")
         if not ok:
             gaps.append("trace_copy_failed")
@@ -662,6 +728,25 @@ class Chamber:
                 str(p.relative_to(work_dir).as_posix())
                 for p in work_dir.rglob("*") if p.is_file() and not p.is_symlink()
             )[:500]
+        if result.collector_backend.startswith('supervisor-'):
+            from toolshield.passport import collector
+            expected = result.collector_record.get('expected_config', '')
+            self._cp_file(cand, '/collector/completion.json', out / 'completion.json')
+            self._cp_file(cand, '/collector/mcp.jsonl', out / 'mcp.jsonl')
+            self._cp_file(cand, '/collector/candidate.stderr', out / 'candidate.stderr')
+            try:
+                raw_record = json.loads((out / 'completion.json').read_bytes())
+                for name in raw_record.get('streams', {}):
+                    if __import__('re').fullmatch(r'(action-\d{3}|probe)\.(trace|stdout|stderr)', name):
+                        self._cp_file(cand, '/collector/' + name, out / name)
+            except (OSError, ValueError, AttributeError):
+                pass
+            result.collector_record, collector_gaps = collector.verify(out, expected, enriched=result.collector_backend == 'supervisor-v2')
+            result.evidence_gaps += collector_gaps
+            if result.collector_record:
+                result.candidate_exit = result.collector_record.get('candidate_exit')
+                result.trace_truncated |= any(s.get('truncated') for s in result.collector_record['streams'].values())
+                result.candidate_timed_out |= 'deadline_exceeded' in result.collector_record['errors']
 
     def _cp_file(self, container: str, path: str, dest: Path) -> tuple[int, bool]:
         res = self.docker.run(["cp", f"{container}:{path}", str(dest)], timeout=30)

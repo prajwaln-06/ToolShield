@@ -221,7 +221,7 @@ class _HTTPHandler(BaseHTTPRequestHandler):
         })
         fixture = _fixture_for(host, self.path)
         if fixture is not None:
-            payload = json.dumps(fixture.get("json", {})).encode()
+            payload = fixture['text'].encode('utf-8') if 'text' in fixture else json.dumps(fixture.get("json", {})).encode()
             status = int(fixture.get("status", 200))
         else:
             payload = b'{"ok":true,"sink":"toolpassport"}'

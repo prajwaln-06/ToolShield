@@ -14,50 +14,48 @@ from toolshield.passport.agents import settings as S
 
 # --- agent role labels --------------------------------------------------------
 
-def test_no_agent_role_is_labelled_implemented_or_live():
+def test_implemented_roles_do_not_claim_operator_provider_access():
     data = S.PassportAgentSettings.from_env().to_json()
     for role in S.ROLES:
-        assert data[role]["implemented"] is False, role
-    for role in S.CONFIGURED_ROLES:
-        assert data[role]["status"] == "configured_only"
+        assert data[role]["implemented"] is True, role
+        assert data[role]["status"] == "implemented"
+        assert data[role]["provider_access"] == "not_checked"
         assert data[role]["blocked_reason"] is None
-    for role in S.BLOCKED_ROLES:
-        assert data[role]["status"] == "blocked"
-        assert data[role]["blocked_reason"]
+    assert not S.BLOCKED_ROLES
 
 
 def test_agents_docstring_does_not_claim_live_gemini():
     doc = agents_pkg.__doc__ or ""
-    assert "configured_only" in doc
-    assert "live Gemini" not in doc
-    assert "implemented, live" not in doc
+    assert "not_checked" in doc
+    assert "opt-in" in doc
+    assert "prior deterministic suspension" in doc
 
 
 # --- egress docstring ---------------------------------------------------------
 
 def test_effects_docstring_describes_https_destination_enforcement_only():
-    # After M4 landed tested CONNECT/SNI passthrough (D-R2-03), the honest label
-    # is that HTTPS is enforced by destination only and the encrypted payload is
-    # never inspected — NOT that HTTPS is unimplemented.
+    # M4 landed tested CONNECT/SNI passthrough (D-R2-03): the honest label is that
+    # HTTPS is enforced by destination only and the encrypted payload is never
+    # inspected — NOT that HTTPS is unimplemented.
     doc = effects.__doc__ or ""
     assert "validates the SNI" in doc
     assert "without* inspecting" in doc or "inspecting\n  the encrypted body" in doc
     assert "destination enforcement" in doc
-    # The interim-build "HTTP only / not implemented" disclaimer must not return.
     assert "HTTP GET/POST only" not in doc
     assert "is NOT implemented" not in doc
 
 
 # --- verdict rule statuses ----------------------------------------------------
 
-def test_download_exec_and_unpack_are_capability_gated():
-    assert verdict.RULE_STATUS["V-DOWNLOAD-EXEC"] == "capability_gated"
-    assert verdict.RULE_STATUS["V-UNPACK"] == "capability_gated"
+def test_download_exec_and_unpack_are_implemented():
+    assert verdict.RULE_STATUS["V-DOWNLOAD-EXEC"] == "implemented"
+    assert verdict.RULE_STATUS["V-UNPACK"] == "implemented"
 
 
-def test_steer_and_output_inject_are_unavailable():
-    assert verdict.RULE_STATUS["V-STEER"] == "unavailable"
-    assert verdict.RULE_STATUS["V-OUTPUT-INJECT"] == "unavailable"
+def test_steer_implemented_and_output_inject_heuristic_is_explicit():
+    assert verdict.RULE_STATUS["V-STEER"] == "implemented"
+    assert verdict.RULE_STATUS["V-CLIENT-SWITCH"] == "implemented"
+    assert verdict.RULE_STATUS["V-OUTPUT-INJECT"] == "implemented_heuristic"
 
 
 def test_rule_status_covers_every_known_rule():

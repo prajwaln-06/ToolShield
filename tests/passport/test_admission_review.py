@@ -73,6 +73,25 @@ def test_interim_backend_can_never_produce_a_real_admission(tmp_path):
     assert any("cannot produce complete evidence" in r for r in decision.reasons)
 
 
+@pytest.mark.parametrize('change,reason', [
+    ({'evidence': 'INCOMPLETE'}, 'incomplete evidence/workload/cleanup'),
+    ({'workload': 'FAILED'}, 'incomplete evidence/workload/cleanup'),
+    ({'cleanup': 'FAILED'}, 'incomplete evidence/workload/cleanup'),
+    ({'lifecycle': 'FAILED'}, 'incomplete evidence/workload/cleanup'),
+    ({'evidence_gaps': ['missing_completion']}, 'incomplete evidence/workload/cleanup'),
+    ({'image_id': 'sha256:' + 'b' * 64}, 'different image'),
+    ({'manifest_digest': 'sha256:' + 'b' * 64}, 'not bound to the draft'),
+])
+def test_supervisor_approval_rechecks_run_facts_not_clean_label(tmp_path, change, reason):
+    env = _env()
+    a = _assessment(env)
+    _, _, body = _body(_paths(tmp_path), env, a)
+    run = _run(collector_backend='supervisor-v1', **change)
+    decision = draft.admission_check(body, a, [run], 'supervisor-v1')
+    assert not decision.ok
+    assert any(reason in item for item in decision.reasons)
+
+
 @pytest.mark.parametrize("modes,run_kw,needle", [
     (("unit_fixture",), {}, "fixture/replay cannot admit"),
     (("replay",), {"execution_mode": "replay"}, "cannot admit"),

@@ -56,6 +56,11 @@ class TraceEvent(_M):
     inferred: bool = False
     detail: str = Field("", max_length=600)
     evidence_ref: str = Field(max_length=200)
+    target_path: str | None = Field(None, max_length=4096)
+    fd_target: str | None = Field(None, max_length=4096)
+    byte_count: int | None = None
+    data_b64: str | None = Field(None, max_length=8192)
+    argv: list[str] = Field(default_factory=list, max_length=64)
 
     model_config = ConfigDict(extra="forbid", frozen=True, populate_by_name=True)
 
@@ -175,6 +180,14 @@ class RunRecord(_M):
     cleanup: str = Short
     collector_backend: str = Short
     manifest_digest: str = Field(max_length=80)
+    match_digest: str = Field('', max_length=80)
+    presentation_digest: str = Field('', max_length=80)
+    budget_profile: Literal['demo', 'full'] = 'demo'
+    trial: int = Field(0, ge=0, le=3)
+    checks: list[str] = Field(default_factory=list, max_length=32)
+    profile_effects: dict[str, str | int | bool | list[str]] = Field(default_factory=dict)
+    client: str = Field('', max_length=64)
+    metadata_digest: str = Field('', max_length=80)
 
 
 class CanaryDef(_M):

@@ -2,6 +2,14 @@
   "additionalProperties": false,
   "description": "One normalized evidence record (DAT-03, TRC-07).",
   "properties": {
+    "argv": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 64,
+      "title": "Argv",
+      "type": "array"
+    },
     "attribution": {
       "enum": [
         "tool_tree",
@@ -13,6 +21,18 @@
       ],
       "title": "Attribution",
       "type": "string"
+    },
+    "byte_count": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Byte Count"
     },
     "canaries": {
       "items": {
@@ -44,6 +64,19 @@
       ],
       "title": "Clock",
       "type": "string"
+    },
+    "data_b64": {
+      "anyOf": [
+        {
+          "maxLength": 8192,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Data B64"
     },
     "dest_addr": {
       "anyOf": [
@@ -121,6 +154,19 @@
       "maxLength": 200,
       "title": "Evidence Ref",
       "type": "string"
+    },
+    "fd_target": {
+      "anyOf": [
+        {
+          "maxLength": 4096,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Fd Target"
     },
     "flags": {
       "items": {
@@ -259,6 +305,19 @@
       ],
       "default": null,
       "title": "Syscall"
+    },
+    "target_path": {
+      "anyOf": [
+        {
+          "maxLength": 4096,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Target Path"
     }
   },
   "required": [
