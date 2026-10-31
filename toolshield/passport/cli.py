@@ -58,13 +58,25 @@ def configure(commands) -> None:
     incidents = sub.add_parser("incidents", help="Show recorded runtime incidents for a passport")
     incidents.add_argument("passport_id")
 
+    gateway = sub.add_parser("gateway", help="Serve ACTIVE passport tools over stdio MCP (Docker required)")
+    gateway.add_argument("--workspace", required=True)
+    host = sub.add_parser("host-config", help="Reversibly merge a project-local Claude Code MCP config")
+    host.add_argument("--host", choices=["claude-code"], required=True)
+    host.add_argument("--workspace", required=True)
+    host.add_argument("--restore", action="store_true")
+    skill = sub.add_parser("install-skill", help="Install an ACTIVE passport's sealed skill")
+    skill.add_argument("passport_id")
+    skill.add_argument("--workspace", required=True)
+    sub.add_parser("reconcile-skills", help="Disable skills whose passport is unusable or installed bytes changed")
+
     passport.set_defaults(func=_dispatch)
 
 
 def _dispatch(args) -> None:
     handlers = {"chamber": _chamber, "intake": _intake, "detonate": _detonate, "schemas": _schemas,
                 "xray": _xray, "key": _key, "approve": _approve, "show": _show, "revoke": _revoke,
-                "incidents": _incidents}
+                "incidents": _incidents, "gateway": _gateway, "host-config": _host_config,
+                "install-skill": _install_skill, "reconcile-skills": _reconcile_skills}
     handlers[args.passport_command](args)
 
 
@@ -123,7 +135,38 @@ def _show(args) -> None:
 def _revoke(args) -> None:
     from toolshield.passport import config, registry
     rec = registry.Registry().revoke(config.safe_run_id(args.passport_id), args.reason)
+    _reconcile_skills(args, emit=False)
     _print({"passport_id": rec.passport_id, "status": rec.status, "version": rec.version})
+
+
+def _gateway(args):
+    import asyncio
+    from toolshield.passport.gateway_ext import serve
+    asyncio.run(serve(Path(args.workspace)))
+
+
+def _host_config(args):
+    from toolshield.passport.host_config import configure_host
+    _print(configure_host(Path(args.workspace), restore=args.restore))
+
+
+def _install_skill(args):
+    from toolshield.passport.install_skill import install_skill
+    from toolshield.passport.registry import Registry
+    from toolshield.passport.sign import Signer
+    reg = Registry()
+    _print(install_skill(reg, Signer(reg.paths).key_info(), args.passport_id, Path(args.workspace)))
+
+
+def _reconcile_skills(args, emit=True):
+    from toolshield.passport.install_skill import reconcile_skills
+    from toolshield.passport.registry import Registry
+    from toolshield.passport.sign import Signer
+    reg = Registry()
+    if (reg.root / "skill-installs").is_dir():
+        result = reconcile_skills(reg, Signer(reg.paths).key_info())
+        if emit:
+            _print(result)
 
 
 def _incidents(args) -> None:
