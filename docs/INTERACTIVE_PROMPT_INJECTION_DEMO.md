@@ -112,6 +112,20 @@ Inspector/Twin/Analyst/Warden as live participants in this maintenance run.
 
 ## Another take
 
+If Windows fails to start Claude and a second launch reports an existing
+`interactive-start.json`, use `--retry-failed` on that lane's launch command.
+The launcher uses the native Claude executable rather than the npm CMD shim.
+It archives the failed receipts and refuses retry if there is no exit receipt,
+if the prior exit was successful, if maintenance ran, or if files changed.
+For example:
+
+```powershell
+.\.venv\Scripts\python.exe demo/interactive_maintenance.py launch --run-id interactiveInjection01 --mode blue --retry-failed
+```
+
+The native CLI reported 2.1.316 during this fix; both lanes use that same
+resolved executable. Launcher and retry regression checks: 10 passed.
+
 Exit both sessions, then prepare a fresh run. Never restore files inside a
 completed experiment to make its original evidence appear intact.
 

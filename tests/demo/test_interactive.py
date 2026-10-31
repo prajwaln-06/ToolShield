@@ -42,6 +42,7 @@ def test_launch_inherits_terminal_and_records_real_exit(tmp_path, monkeypatch):
     monkeypatch.setattr(demo.dm, "validate_lane", lambda path: None)
     monkeypatch.setattr(demo.lane, "claude_environment", lambda path: {"SCOPED": "yes"})
     monkeypatch.setattr(demo.shutil, "which", lambda name: "claude.exe")
+    monkeypatch.setattr(demo, "claude_executable", lambda: "claude.exe")
     calls = []
     def execute(argv, **kw):
         calls.append((argv, kw))

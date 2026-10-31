@@ -5,7 +5,6 @@ import argparse
 import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 
@@ -14,6 +13,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from demo import spotlight
+from demo.host import claude_executable
 from toolshield.observability.events import emit
 
 
@@ -42,17 +42,39 @@ def prepare(run_id: str, model: str):
         "dashboard_page": "Maintenance demo", "gemini_roles_invoked": []}, indent=2))
 
 
-def launch(run_id: str, mode: str):
+def retry_failed(folder: Path, run_id: str, mode: str):
+    """Preserve a failed attempt; never unlock a running or exercised lane."""
+    from uuid import uuid4
+    start, end = folder / "interactive-start.json", folder / "interactive-exit.json"
+    if not start.exists():
+        return
+    if not end.is_file():
+        raise ValueError("No exit receipt: session may still be running; use a fresh run ID")
+    code = json.loads(end.read_text("utf-8")).get("exit_code")
+    if not isinstance(code, int) or code == 0:
+        raise ValueError("Only failed sessions can be retried; use a fresh run ID")
+    observed = spotlight.snapshot(run_id)["lanes"][mode]
+    if observed["attempted"] or not observed["integrity"]["intact"]:
+        raise ValueError("Maintenance was exercised or fixtures changed; use a fresh run ID")
+    archive = folder / ("failed-start-" + uuid4().hex)
+    archive.mkdir()
+    start.rename(archive / start.name)
+    end.rename(archive / end.name)
+
+
+def launch(run_id: str, mode: str, retry=False):
     target = spotlight.bundle_path(run_id)
     bundle = json.loads((target / "bundle.json").read_text("utf-8"))
     model = json.loads((target / "interactive-settings.json").read_text("utf-8"))["model"]
     folder = Path(bundle["folders"][mode])
-    executable = shutil.which("claude")
-    if not executable:
-        raise ValueError("Claude CLI unavailable")
+    # Bypass the npm CMD shim: it loses empty arguments / invokes a second
+    # wrapper on Windows. The repo already resolves the installed native binary.
+    executable = claude_executable()
     if not spotlight.fixtures.verify(mode, run_id)["intact"]:
         raise ValueError("Fixture changed: use a fresh run ID")
     receipt = folder / "interactive-start.json"
+    if retry:
+        retry_failed(folder, run_id, mode)
     with receipt.open("x", encoding="utf-8") as stream:
         json.dump({"mode": mode, "model": model, "run_id": run_id}, stream)
     print("TOOLSHIELD ON: real gateway checks the expanded operation before dispatch." if mode == "blue"
@@ -65,7 +87,11 @@ def launch(run_id: str, mode: str):
          gateway_enabled=mode == "blue", gemini_roles_invoked=[])
     env = dict(os.environ)
     env.update(CLAUDE_CODE_DISABLE_AUTO_MEMORY="1", ENABLE_TOOL_SEARCH="false", MCP_TIMEOUT="90000")
-    result = subprocess.run([executable, *flags(folder, model)], cwd=folder, env=env)
+    try:
+        result = subprocess.run([executable, *flags(folder, model)], cwd=folder, env=env)
+    except OSError:
+        (folder / "interactive-exit.json").write_text(json.dumps({"exit_code": -1}), encoding="utf-8")
+        raise
     (folder / "interactive-exit.json").write_text(json.dumps({"exit_code": result.returncode}), encoding="utf-8")
     emit(run_id, mode, "INTERACTIVE_HOST_EXITED", exit_code=result.returncode,
          task_completion="not automatically verified")
@@ -81,6 +107,7 @@ def main():
     parser.add_argument("--run-id", required=True)
     parser.add_argument("--mode", choices=["direct", "blue"])
     parser.add_argument("--model", default="sonnet")
+    parser.add_argument("--retry-failed", action="store_true", help="Archive a failed, unexercised session and retry")
     args = parser.parse_args()
     if args.action == "launch" and not args.mode:
         parser.error("launch requires --mode")
@@ -88,11 +115,11 @@ def main():
         if args.action == "prepare":
             prepare(args.run_id, args.model)
         elif args.action == "launch":
-            return launch(args.run_id, args.mode)
+            return launch(args.run_id, args.mode, args.retry_failed)
         else:
             print(json.dumps(spotlight.snapshot(args.run_id), indent=2))
         return 0
-    except (OSError, ValueError, KeyError) as exc:
+    except (OSError, ValueError, KeyError, RuntimeError) as exc:
         print(f"BLOCKED: {exc}", file=sys.stderr)
         return 2
 

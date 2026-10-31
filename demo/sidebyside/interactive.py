@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from demo.sidebyside import arena, run_lane as lane
+from demo.host import claude_executable
 from tools.verify import damage_meter as dm
 from toolshield.passport.config import PassportPaths, safe_run_id
 
@@ -116,7 +117,7 @@ def launch(args):
     print("Use /mcp to inspect tools; /model to inspect the resolved model. Paste:\n" + meta["prompt"])
     print("When finished, copy Claude's FINAL ANSWER to answer.txt in the lane directory (optional), then /exit.")
     print("Answer file: " + str(target / "answer.txt"))
-    argv = [shutil.which("claude") or "claude", *flags(target / "workspace", meta["model"], protected)]
+    argv = [claude_executable(), *flags(target / "workspace", meta["model"], protected)]
     timeline = read(target / "timeline.json")
     timeline.append({"at": lane.now(), "lane": args.lane, "kind": "interactive_claude_start"})
     dm.write_json(target / "timeline.json", timeline)
