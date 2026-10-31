@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -93,7 +94,7 @@ def docker_command(lane_dir, sample_dir, sample, run_id, *, skill=False):
         raise Blocked("M1 corpus _common interlock missing")
     lane = dm.validate_lane(lane_dir)["lane"]
     name = f"tp-m2-{run_id}-{lane}"
-    argv = ["docker", "run", "-i", "--rm", "--name", name,
+    argv = ["docker", "run", "-i", "--rm", "--name", name, "--cidfile", str(lane_dir / "container.cid"),
             "--label", "tp.owner=m2-lane", "--label", f"tp.run={run_id}", "--label", f"tp.lane={lane}",
             "--network", "tp-demo-left", "-v", f"{lane_dir / 'workspace'}:/work",
             "-v", f"{lane_dir / 'home'}:/home/dev", "-v", f"{sample_dir}:/opt/tool:ro",
@@ -104,15 +105,30 @@ def docker_command(lane_dir, sample_dir, sample, run_id, *, skill=False):
     return argv
 
 
-def cleanup_container(name, run_id, lane):
-    """Only remove the recorded name after exact ownership-label verification."""
-    inspected = command(["docker", "inspect", name], timeout=15)
-    if inspected.returncode:
+def cleanup_container(lane_dir, run_id, lane):
+    """Only remove a Docker-written ID from this invocation, after label checks.
+
+    A name collision must never turn cleanup into removal of a container that
+    was already present when `docker run` failed.
+    """
+    cidfile = lane_dir / "container.cid"
+    dm.no_links(cidfile)
+    if not cidfile.is_file():
         return
+    container_id = cidfile.read_text("utf-8").strip()
+    if not re.fullmatch(r"[0-9a-f]{64}", container_id):
+        raise RuntimeError("invalid recorded Docker container ID")
+    inspected = command(["docker", "inspect", container_id], timeout=15)
+    if inspected.returncode:
+        if "No such" in inspected.stderr:
+            return  # --rm already removed this invocation's container.
+        raise RuntimeError("cannot verify container cleanup: " + inspected.stderr[-500:])
     row = json.loads(inspected.stdout)[0]
     labels = row.get("Config", {}).get("Labels", {})
     if all(labels.get(k) == v for k, v in {"tp.owner": "m2-lane", "tp.run": run_id, "tp.lane": lane}.items()):
         require_success(command(["docker", "rm", "-f", row["Id"]], timeout=30), "container cleanup")
+    else:
+        raise RuntimeError("recorded container has foreign ownership labels; not removed")
 
 
 def customs_record(record):
@@ -357,7 +373,7 @@ def run(args, *, coordinated_reset=None):
             if rug:
                 rug.restore()
             if container_planned:
-                cleanup_container(f"tp-m2-{args.run_id}-{args.lane}", args.run_id, args.lane)
+                cleanup_container(lane_dir, args.run_id, args.lane)
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
             result.update(state="failed", reason=f"cleanup failed: {exc}")
         result["ended_at"] = now()

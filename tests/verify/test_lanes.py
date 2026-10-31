@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
+from types import SimpleNamespace
 
 import pytest
 
@@ -210,6 +211,32 @@ def test_runner_has_no_fixture_admission():
             assert not any(k.arg == "allow_fixture" for k in node.keywords)
             if isinstance(node.func, ast.Attribute):
                 assert node.func.attr not in {"register", "sign", "approve"}
+
+
+def test_cleanup_requires_recorded_id_and_exact_labels(lane, monkeypatch):
+    calls = []
+    def docker(argv, **kw):
+        calls.append(argv)
+        return SimpleNamespace(returncode=0, stdout=json.dumps([{"Id": "a" * 64, "Config": {"Labels": {"tp.owner": "someone-else"}}}]), stderr="")
+    monkeypatch.setattr(runner, "command", docker)
+    runner.cleanup_container(lane, "unit1", "left")
+    assert calls == []  # No Docker-written cidfile: nothing from this run to remove.
+    (lane / "container.cid").write_text("a" * 64, encoding="utf-8")
+    with pytest.raises(RuntimeError, match="foreign ownership"):
+        runner.cleanup_container(lane, "unit1", "left")
+    assert calls == [["docker", "inspect", "a" * 64]]
+
+
+def test_cleanup_only_recorded_owned_container(lane, monkeypatch):
+    calls = []
+    cid = "b" * 64
+    (lane / "container.cid").write_text(cid, encoding="utf-8")
+    def docker(argv, **kw):
+        calls.append(argv)
+        return SimpleNamespace(returncode=0, stdout=json.dumps([{"Id": cid, "Config": {"Labels": {"tp.owner": "m2-lane", "tp.run": "unit1", "tp.lane": "left"}}}]), stderr="")
+    monkeypatch.setattr(runner, "command", docker)
+    runner.cleanup_container(lane, "unit1", "left")
+    assert calls[-1] == ["docker", "rm", "-f", cid]
 
 
 def docker_prerequisites():
