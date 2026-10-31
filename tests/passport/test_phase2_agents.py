@@ -81,3 +81,47 @@ def test_two_global_slots_and_deadline_fail_closed(tmp_path):
         with pytest.raises(BudgetExceeded):
             with slot(paths, lambda: .1 - (time.monotonic() - start)): pass
     assert not list((paths.registry / 'examination-slots').glob('*.lease'))
+
+
+class _Coded(Exception):
+    def __init__(self, code):
+        super().__init__('provider status')
+        self.code = code
+
+
+def _sequence_client(outcomes):
+    from google.genai import types
+    class Client:
+        calls = 0
+        def __init__(self): self.models = self
+        def generate_content(self, **kwargs):
+            outcome = outcomes[self.calls]
+            self.calls += 1
+            if outcome != 'ok':
+                raise _Coded(outcome)
+            return types.GenerateContentResponse(candidates=[types.Candidate(content=types.Content(parts=[types.Part(text='OK')]))],
+                   usage_metadata=types.GenerateContentResponseUsageMetadata(prompt_token_count=1, candidates_token_count=1, total_token_count=2))
+        def close(self): pass
+    return Client()
+
+
+def test_one_bounded_retry_on_transient_status_records_both_attempts(monkeypatch):
+    from toolshield.passport.agents import runtime as rt
+    monkeypatch.setattr(rt.time, 'sleep', lambda s: None)
+    client = _sequence_client([429, 'ok'])
+    runtime = PassportRuntime(SharedBudget('retry'), client=client, settings=PassportAgentSettings.from_env())
+    runtime.generate('inspector', 'test')
+    assert client.calls == 2
+    assert [(r['attempt'], r['ok'], r['error_code']) for r in runtime.records] == [(1, False, 429), (2, True, None)]
+    assert runtime.records[0]['retry_backoff_seconds'] == str(rt.RETRY_BACKOFF[429])
+    assert runtime.budget.requests == 2 and runtime.budget.roles['inspector'].failures == 1
+
+
+@pytest.mark.parametrize('outcomes,calls', [([400], 1), ([504, 504], 2)])
+def test_no_retry_for_non_transient_and_never_more_than_one(monkeypatch, outcomes, calls):
+    from toolshield.passport.agents import runtime as rt
+    monkeypatch.setattr(rt.time, 'sleep', lambda s: None)
+    client = _sequence_client(outcomes)
+    runtime = PassportRuntime(SharedBudget('retry-none'), client=client, settings=PassportAgentSettings.from_env())
+    with pytest.raises(AgentError): runtime.generate('inspector', 'test')
+    assert client.calls == calls and len(runtime.records) == calls and not any(r['ok'] for r in runtime.records)

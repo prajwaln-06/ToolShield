@@ -16,6 +16,10 @@ class AgentError(RuntimeError):
     pass
 
 
+# Explicit transient provider statuses only; seconds of recorded backoff.
+RETRY_BACKOFF = {429: 12, 500: 5, 502: 5, 503: 8, 504: 5}
+
+
 class Advice(BaseModel):
     model_config = ConfigDict(extra='forbid')
     summary: str = Field(max_length=2000)
@@ -62,6 +66,23 @@ class PassportRuntime:
         self.client.close()
 
     def generate(self, role, contents, *, tools=None, response_model=None, timeout=None, max_output=2048):
+        """One request plus at most one bounded retry for an explicit transient
+        provider status (429/5xx). Every attempt is recorded and charged; a failed
+        attempt keeps its full reservation. No retry on timeouts or other errors."""
+        try:
+            return self._attempt(role, contents, tools=tools, response_model=response_model,
+                                 timeout=timeout, max_output=max_output, attempt=1)
+        except AgentError:
+            last = self.records[-1] if self.records else {}
+            backoff = RETRY_BACKOFF.get(last.get('error_code'))
+            if backoff is None or self.budget.remaining_seconds < backoff + 5:
+                raise
+            last['retry_backoff_seconds'] = str(backoff)
+            time.sleep(backoff)
+            return self._attempt(role, contents, tools=tools, response_model=response_model,
+                                 timeout=timeout, max_output=max_output, attempt=2)
+
+    def _attempt(self, role, contents, *, tools, response_model, timeout, max_output, attempt):
         from google.genai import types
         cfg = self.settings.for_role(role)
         if cfg.provider != 'gemini':
@@ -112,7 +133,7 @@ class PassportRuntime:
                 # A timeout may have consumed remote tokens without returning
                 # usage. Retain the full reservation rather than refunding it.
                 usage['total'] = len(serialized.encode()) + max_output + 1024
-            self.records.append({'role': role, 'model': cfg.model, 'ok': error is None,
+            self.records.append({'role': role, 'model': cfg.model, 'ok': error is None, 'attempt': attempt,
                                  'error_type': error, 'error_code': error_code,
                                  'seconds': str(round(elapsed, 3)), 'usage': usage})
             self.budget.finish_call(ticket, role, **usage, seconds=elapsed, failed=error is not None)

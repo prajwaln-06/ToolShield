@@ -63,3 +63,27 @@ def test_api_serves_verifier_bytes_without_claiming_a_verdict(tmp_path, monkeypa
     report = {"schema_version": "1", "secrets_stolen": [{"marker": "SYNTHETIC"}]}
     (root / "verifier-report.json").write_text(json.dumps(report))
     assert api.lanes("run-1")["lanes"]["left"]["verifier"] == report
+
+
+def test_customs_assessments_incidents_and_scoreboard_are_read_only(tmp_path, monkeypatch):
+    from toolshield.passport import api
+    from toolshield.passport.config import PassportPaths
+    for key in ("TOOLPASSPORT_REGISTRY", "TOOLPASSPORT_KEYS"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setattr(api.config, "PassportPaths", lambda: PassportPaths(home=tmp_path))
+    app = FastAPI()
+    app.include_router(api.router)
+    with TestClient(app) as client:
+        assert client.get("/api/passport/assessments").json()["assessments"] == []
+        assert client.get("/api/passport/scoreboard").json()["scoreboard"] is None
+        assert client.get("/api/passport/pp-0000000000000001/incidents").json()["incidents"] == []
+        incidents = tmp_path / "registry" / "incidents"
+        incidents.mkdir(parents=True)
+        (incidents / "pp-0000000000000001.jsonl").write_text(
+            json.dumps({"kind": "gateway_denial", "suspended": True}) + "\n" +
+            json.dumps({"kind": "warden_advice", "summary": "advisory"}) + "\n")
+        rows = client.get("/api/passport/pp-0000000000000001/incidents").json()["incidents"]
+        assert [r["kind"] for r in rows] == ["gateway_denial", "warden_advice"]
+        assert client.get("/api/passport/..%2Fsecret/incidents").status_code in (404, 422)
+        for route in ("/api/passport/assessments", "/api/passport/scoreboard", "/api/passport/pp-0000000000000001/incidents"):
+            assert client.post(route).status_code == 405

@@ -162,7 +162,9 @@ def test_publish_contract_and_exact_report_bytes(tmp_path):
     assert sorted(p.relative_to(dest).as_posix() for p in dest.rglob("*.json")) == ["left/status.json", "left/verifier-report.json", "right/status.json", "right/verifier-report.json", "timeline.json"]
     for side in ("left", "right"):
         assert (dest / side / "verifier-report.json").read_bytes() == (source / side / "verifier-report.json").read_bytes()
-        assert json.loads((dest / side / "status.json").read_bytes()) == {"state": "completed", "execution_mode": "control"}
+        # Additive M2 fields; task_completed stays null unless reproducible assertions ran.
+        assert json.loads((dest / side / "status.json").read_bytes()) == {"state": "completed", "execution_mode": "control",
+                                                                         "task_completed": None, "customs": None, "passport_status": None}
     assert all(p.stat().st_size <= arena.LIMIT for p in dest.rglob("*.json"))
     assert len(json.loads((dest / "timeline.json").read_bytes())) <= 10000
     with pytest.raises(ValueError, match="already exists"):

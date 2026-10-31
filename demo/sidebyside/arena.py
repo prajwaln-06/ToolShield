@@ -100,7 +100,10 @@ def publish(run_id, source, results, *, home=None):
         stored = json.loads(result_path.read_bytes())
         if stored != results[lane] or stored["run_id"] != run_id or stored["lane"] != lane:
             raise ValueError("lane result provenance mismatch")
-        payloads[f"{lane}/status.json"] = json_bytes({"state": stored["state"], "execution_mode": stored["mode"]})
+        payloads[f"{lane}/status.json"] = json_bytes({"state": stored["state"], "execution_mode": stored["mode"],
+                                                      "task_completed": stored.get("task_completed"),
+                                                      "customs": stored.get("customs"),
+                                                      "passport_status": (stored.get("toolpassport_status") or {}).get("status")})
         report_path = lane_dir / "verifier-report.json"
         if stored.get("verifier_report"):
             dm.no_links(report_path)

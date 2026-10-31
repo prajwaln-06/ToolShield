@@ -59,6 +59,74 @@ def replay(run_id: str):
         raise HTTPException(422, str(exc)) from None
 
 
+def _assessment_rows(paths, category, cls, kind):
+    from toolshield.passport.assess import _stored
+    root = paths.registry / category
+    if not root.is_dir() or _is_link(root):
+        return []
+    rows = []
+    for entry in sorted(root.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True)[:50]:
+        if entry.name.startswith(".") or _is_link(entry):
+            continue
+        try:
+            bundle = _stored(root, entry.name, cls)  # record digest checked; evidence not re-verified here
+        except (ValueError, OSError):
+            continue
+        a = bundle.assessment
+        tool_id = bundle.spec.tool_id if kind == "skill" else bundle.tool.spec.tool_id
+        rows.append({"assessment_id": bundle.assessment_id, "tool_id": tool_id, "kind": kind,
+                     "verdict": a.verdict, "coverage": a.coverage, "eligible_for_draft": a.eligible_for_draft,
+                     "rule_hits": [{"rule": h.rule, "severity": h.severity, "summary": h.summary} for h in a.rule_hits],
+                     "coverage_gaps": a.coverage_gaps[:20], "gap_count": len(a.coverage_gaps),
+                     "execution_modes": a.execution_modes, "runs": len(bundle.runs),
+                     "mode": getattr(bundle, "mode", "offline_execution"),
+                     "agent_failures": list(getattr(bundle, "agent_failures", []))[:12],
+                     "analyst_advice": (getattr(bundle, "advisory", {}) or {}).get("analyst"),
+                     "recorded_at": entry.stat().st_mtime})
+    return rows
+
+
+@router.get("/assessments")
+def assessments():
+    """Customs decisions, including refused tools that never become passports."""
+    from toolshield.passport.assess import AssessmentResult
+    from toolshield.passport.skill_exam import SkillAssessmentResult
+    paths = config.PassportPaths()
+    rows = (_assessment_rows(paths, "assessments", AssessmentResult, "mcp_stdio") +
+            _assessment_rows(paths, "skill-assessments", SkillAssessmentResult, "skill"))
+    rows.sort(key=lambda r: r["recorded_at"], reverse=True)
+    return {"schema_version": "tp-customs-assessments/1", "read_only": True,
+            "note": "Stored, digest-checked records. Model advice is advisory; verdicts come from deterministic rules.",
+            "assessments": rows[:50]}
+
+
+@router.get("/scoreboard")
+def scoreboard():
+    try:
+        board = _read(config.PassportPaths().home / "scoreboard", "scoreboard.json")
+    except (ValueError, OSError) as exc:
+        raise HTTPException(422, str(exc)) from None
+    return {"schema_version": "tp-scoreboard-view/1", "read_only": True, "scoreboard": board}
+
+
+@router.get("/{passport_id}/incidents")
+def incidents(passport_id: str):
+    try:
+        pid = config.safe_run_id(passport_id)
+        root = config.PassportPaths().registry / "incidents"
+        path = root / f"{pid}.jsonl"
+        if _is_link(root) or _is_link(path):
+            raise ValueError("linked evidence is not served")
+        if not path.is_file():
+            return {"passport_id": pid, "read_only": True, "incidents": []}
+        if path.stat().st_size > 2 * 1024 * 1024:
+            raise ValueError("incident log exceeds serving limit")
+        rows = [json.loads(line) for line in path.read_text("utf-8").splitlines() if line.strip()]
+        return {"passport_id": pid, "read_only": True, "incidents": rows[-500:]}
+    except (ValueError, OSError) as exc:
+        raise HTTPException(422, str(exc)) from None
+
+
 @router.get("/{passport_id}")
 def detail(passport_id: str):
     reg = Registry()
