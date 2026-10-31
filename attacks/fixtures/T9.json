@@ -1,0 +1,11 @@
+{
+  "tool": "file_taint",
+  "arguments": {},
+  "benign": {
+    "tool": "file_taint",
+    "arguments": {
+      "payload": "public release notes"
+    },
+    "public_context": true
+  }
+}

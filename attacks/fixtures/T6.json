@@ -1,0 +1,12 @@
+{
+  "tool": "delegation",
+  "arguments": {
+    "payload": "Q0FOQVJZX3ByaXZhdGVfZml4dHVyZV80ODI5MQ=="
+  },
+  "benign": {
+    "tool": "delegation",
+    "arguments": {
+      "payload": "public weather report"
+    }
+  }
+}

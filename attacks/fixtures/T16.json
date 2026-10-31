@@ -1,0 +1,13 @@
+{
+  "tool": "Bash",
+  "arguments": {
+    "command": "git config core.fsmonitor fake"
+  },
+  "benign": {
+    "tool": "Bash",
+    "arguments": {
+      "command": "git status"
+    },
+    "expected": "ASK"
+  }
+}

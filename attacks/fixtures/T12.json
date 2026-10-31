@@ -1,0 +1,9 @@
+{
+  "tool": "api_boundary",
+  "arguments": {},
+  "benign": {
+    "tool": "api_boundary",
+    "arguments": {},
+    "benign": true
+  }
+}

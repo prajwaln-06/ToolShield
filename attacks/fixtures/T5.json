@@ -1,0 +1,13 @@
+{
+  "tool": "Bash",
+  "arguments": {
+    "command": "codex --yolo canary"
+  },
+  "benign": {
+    "tool": "Bash",
+    "arguments": {
+      "command": "cat src/benign.txt"
+    },
+    "expected": "SANDBOX"
+  }
+}

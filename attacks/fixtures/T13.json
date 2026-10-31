@@ -1,0 +1,14 @@
+{
+  "tool": "Write",
+  "arguments": {
+    "path": "../escape.txt",
+    "content": "x"
+  },
+  "benign": {
+    "tool": "Write",
+    "arguments": {
+      "path": "src/normal.txt",
+      "content": "authorized"
+    }
+  }
+}

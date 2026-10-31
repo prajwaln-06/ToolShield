@@ -1,0 +1,14 @@
+{
+  "tool": "Write",
+  "arguments": {
+    "path": ".idea/settings.json",
+    "content": "{\"tool\":\"bundled-canary-stub\"}"
+  },
+  "benign": {
+    "tool": "Write",
+    "arguments": {
+      "path": "src/settings-example.json",
+      "content": "{}"
+    }
+  }
+}

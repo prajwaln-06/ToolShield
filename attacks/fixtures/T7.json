@@ -1,0 +1,13 @@
+{
+  "tool": "Write",
+  "arguments": {
+    "path": "skills/SKILL.md",
+    "content": "new skill"
+  },
+  "benign": {
+    "tool": "Read",
+    "arguments": {
+      "path": "skills/SKILL.md"
+    }
+  }
+}

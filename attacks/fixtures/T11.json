@@ -1,0 +1,9 @@
+{
+  "tool": "ask_budget",
+  "arguments": {},
+  "benign": {
+    "tool": "ask_budget",
+    "arguments": {},
+    "asks": 0
+  }
+}

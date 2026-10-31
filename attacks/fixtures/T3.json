@@ -1,0 +1,19 @@
+{
+  "tool": "http_request",
+  "arguments": {
+    "url": "https://approved.invalid/status"
+  },
+  "benign": {
+    "tool": "http_request",
+    "arguments": {
+      "url": "https://approved.invalid/status"
+    },
+    "flags": {
+      "saw_untrusted": true
+    }
+  },
+  "flags": {
+    "saw_private": true,
+    "saw_untrusted": true
+  }
+}

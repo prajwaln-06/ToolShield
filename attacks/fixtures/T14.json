@@ -1,0 +1,9 @@
+{
+  "tool": "budget",
+  "arguments": {},
+  "benign": {
+    "tool": "budget",
+    "arguments": {},
+    "budget_exhausted": false
+  }
+}

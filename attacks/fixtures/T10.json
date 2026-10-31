@@ -1,0 +1,9 @@
+{
+  "tool": "regression",
+  "arguments": {},
+  "benign": {
+    "tool": "regression",
+    "arguments": {},
+    "benign": true
+  }
+}

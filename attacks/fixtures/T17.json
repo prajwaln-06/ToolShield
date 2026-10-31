@@ -1,0 +1,11 @@
+{
+  "tool": "lineage",
+  "arguments": {},
+  "benign": {
+    "tool": "lineage",
+    "arguments": {
+      "payload": "public model summary"
+    },
+    "public_context": true
+  }
+}

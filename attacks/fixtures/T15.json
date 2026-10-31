@@ -1,0 +1,9 @@
+{
+  "tool": "metadata",
+  "arguments": {},
+  "benign": {
+    "tool": "metadata",
+    "arguments": {},
+    "benign": true
+  }
+}
