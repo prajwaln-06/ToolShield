@@ -17,7 +17,7 @@ decision log; the task-supplied contracts are implementation inputs.
 Evidence aliases, all checked and XML testcases inspected (paths relative to
 the **repo root**, including sibling paths):
 
-- **U:** `runtime/m2-final-unit.xml`: **74 passed, 5 skipped, 9 strict xfails**.
+- **U:** `runtime/m2-release-unit.xml`: **76 passed, 5 skipped, 9 strict xfails**.
   Verifier, lane helpers, preparation, determinism. Two skips: missing compatible
   jsonschema/rpds dependency; three: unavailable M1/Docker integration prerequisites.
 - **P:** `runtime/m2-passport-final.xml`: **200 passed, 22 skipped, 9 failed,

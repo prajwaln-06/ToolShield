@@ -34,8 +34,9 @@ The control client also accepts `--server-cmd '<JSON argv>' --workspace <marked
 workspace> --tool <prefix> [--args '<JSON object>']`. It discovers tools through
 the MCP SDK and validates generated required arguments against the schema.
 Complex schemas require explicit arguments. Every call has a 60-second limit;
-the SDK stdio context owns process teardown. Direct containers have explicit
-names and ownership/run/lane labels, checked before cleanup.
+the SDK stdio context owns process teardown. Direct containers write their IDs
+to an invocation-owned cidfile; ownership/run/lane labels are checked before
+cleanup. A name collision can never authorize removal of a pre-existing container.
 
 The arena starts both lanes concurrently. It resets the shared attacker once,
 after both baselines or a lane's preflight block, before starting either agent.
@@ -114,6 +115,10 @@ packages second in process-local `PYTHONPATH`; disable plugin autoload and load
 `pytest_asyncio.plugin` explicitly. Some Python 3.13 native dependencies cannot
 load on 3.12; dependent tests skip with a reason. Use a fresh `--basetemp` under
 the writable workspace, since this session cannot access pytest's default temp.
+The ignored `.venv/Lib/site-packages/m2-offline.pth` also records these two package
+directories so existing CLI subprocess tests retain their dependencies when they
+replace `PYTHONPATH`. For the full passport suite, put `--basetemp` **outside the
+checkout**, e.g. `../m2-passport-final`, to respect protected-root validation.
 
 M3's strict-xfail report is in `tests/passport/determinism/README.md`. Current
 test results/evidence paths are recorded in `docs/PASSPORT_TEST_MATRIX.md`.
