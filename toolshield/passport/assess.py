@@ -63,8 +63,15 @@ class ToolSpec(Contract):
         validate_launch(self.launch)
         if not set(self.envelope.required_rules) <= capabilities.RULE_REQUIREMENTS.keys():
             raise ValueError('policy contains unknown required rules')
-        if self.envelope.artifact_kind != 'mcp_stdio':
-            raise ValueError('skill examination is not implemented in this phase')
+        if self.envelope.artifact_kind == 'skill':
+            # Skills are examined and run only through the trusted skill runner:
+            # an agent follows SKILL.md and invokes operator-named scripts via its
+            # single MCP tool. No other skill execution path is admissible.
+            from toolshield.passport.detonate import SKILL_RUNNER_ENTRY
+            if SKILL_RUNNER_ENTRY not in self.launch or self.approved_tool_names != ['run_skill_script']:
+                raise ValueError('a skill must be examined through the trusted skill runner and its run_skill_script tool')
+        elif self.envelope.artifact_kind != 'mcp_stdio':
+            raise ValueError('unsupported artifact kind')
         ids = [w.workload_id for w in self.workloads]
         expected = [w.id for w in self.envelope.workloads]
         if len(set(ids)) != len(ids) or set(ids) != set(expected):
@@ -179,22 +186,24 @@ def _stored(root: Path, name: str, cls):
     return cls.model_validate(data)
 
 
-def _source(paths, source_id):
+def _source(paths, source_id, kind=None):
     path = paths.artifacts / config.safe_run_id(source_id)
     intake._no_link_ancestors(path, 'Sealed source')
     meta = _read(paths.artifacts / (source_id + '.source.json'))
-    if meta['kind'] != 'mcp_stdio' or not intake.verify_sealed(path, meta['source_digest'], meta['kind']):
+    if meta['kind'] not in ('mcp_stdio', 'skill') or (kind is not None and meta['kind'] != kind):
+        raise AssessmentError('sealed source kind does not match the tool specification')
+    if not intake.verify_sealed(path, meta['source_digest'], meta['kind']):
         raise AssessmentError('sealed source digest mismatch')
     return path, meta
 
 
 def register(spec: ToolSpec, *, paths=None, chamber=None) -> RegisteredTool:
     paths = paths or config.PassportPaths()
-    source, meta = _source(paths, spec.source_id)
+    source, meta = _source(paths, spec.source_id, spec.envelope.artifact_kind)
     ch = chamber or Chamber(paths=paths)
     image_id = ch.reviewed_image_id()
     artifact_digest, _ = tree_digest(source)
-    subject = Subject(kind='mcp_stdio', source_digest=meta['source_digest'], artifact_digest=artifact_digest,
+    subject = Subject(kind=spec.envelope.artifact_kind, source_digest=meta['source_digest'], artifact_digest=artifact_digest,
                       dependency_digest=canonical.digest({'mode': 'self_contained', 'image_id': image_id,
                                                           'additional_dependencies': []}),
                       image_id=image_id, launch_digest=canonical.digest({'launch': spec.launch}))
@@ -209,7 +218,7 @@ def load_tool(tool_id, paths):
     record = _stored(_root(paths, 'tools'), tool_id, RegisteredTool)
     if record.spec.tool_id != tool_id:
         raise AssessmentError('tool ID mismatch')
-    source, meta = _source(paths, record.spec.source_id)
+    source, meta = _source(paths, record.spec.source_id, record.subject.kind)
     if meta['source_digest'] != record.subject.source_digest or tree_digest(source)[0] != record.subject.artifact_digest:
         raise AssessmentError('registered artifact identity mismatch')
     return record, source

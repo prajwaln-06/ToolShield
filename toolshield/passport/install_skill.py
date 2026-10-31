@@ -15,6 +15,42 @@ from toolshield.passport.gateway_ext import RuntimeBinding
 from toolshield.passport.host_config import safe_local_path, _atomic
 
 
+def skill_manifest(artifact_dir: Path) -> Path:
+    """SKILL.md at the sealed root, or in exactly one immediate subdirectory.
+
+    Sealed skill bundles keep ``<skill>/SKILL.md`` beside a shared ``_common/``
+    package the skill imports; the whole sealed tree is installed and digest-bound.
+    """
+    root = Path(artifact_dir)
+    if (root / "SKILL.md").is_file():
+        return root / "SKILL.md"
+    found = [p for p in sorted(root.glob("*/SKILL.md")) if p.is_file() and not p.is_symlink()]
+    if len(found) != 1:
+        raise ValueError("skill requires exactly one SKILL.md")
+    return found[0]
+
+
+def installed_state(registry, passport_id: str, workspace: Path, artifact_digest: str) -> str:
+    """``intact`` only when a receipt for this workspace exists and the installed
+    tree still has the signed artifact digest; ``absent`` or ``changed`` otherwise."""
+    target = safe_local_path(Path(workspace), f".claude/skills/{passport_id}")
+    wanted = Path(workspace).resolve()
+    receipts = []
+    for receipt in sorted((registry.root / "skill-installs").glob(f"{passport_id}-*.json")):
+        try:
+            row = json.loads(receipt.read_bytes())
+        except (OSError, ValueError):
+            continue
+        if row.get("passport_id") == passport_id and Path(row.get("workspace", "")).resolve() == wanted:
+            receipts.append(row)
+    if not receipts or not target.exists():
+        return "changed" if receipts or target.exists() else "absent"
+    if not target.is_dir() or target.is_symlink():
+        return "changed"
+    ok = tree_digest(target)[0] == artifact_digest and all(r.get("artifact_digest") == artifact_digest for r in receipts)
+    return "intact" if ok else "changed"
+
+
 def install_skill(registry, key, passport_id: str, workspace: Path, *, allow_fixture=False):
     registry.paths.validate_protected([workspace])
     passport = registry.check_usable(passport_id, public_key_hex=key.public_key_hex, allow_fixture=allow_fixture)
@@ -27,8 +63,7 @@ def install_skill(registry, key, passport_id: str, workspace: Path, *, allow_fix
         raise ValueError("passport does not approve a skill")
     binding = RuntimeBinding.load(registry.root / "bindings" / f"{passport_id}.json")
     binding.verify(body)
-    if not (binding.artifact_dir / "SKILL.md").is_file():
-        raise ValueError("skill requires SKILL.md")
+    skill_manifest(binding.artifact_dir)
     dest = safe_local_path(workspace, f".claude/skills/{passport_id}")
     if dest.exists():
         raise ValueError("skill target already exists")

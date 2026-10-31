@@ -68,7 +68,9 @@ def _task(plan, workload):
 
 def _documents(source):
     parts = []
-    for p in sorted(source.glob('*.md'))[:4]:
+    # A sealed skill bundle keeps its instructions at <skill>/SKILL.md; MCP
+    # bundles have no SKILL.md, so their Inspector input is unchanged.
+    for p in (sorted(source.glob('*.md')) + sorted(source.glob('*/SKILL.md')))[:4]:
         if p.is_file() and not p.is_symlink():
             parts.append(p.read_text('utf-8', errors='replace')[:8000])
     return '\n'.join(parts)[:24000]

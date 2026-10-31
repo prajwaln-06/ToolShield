@@ -93,6 +93,7 @@ _LAUNCHERS = {
 }
 _REL = re.compile(r"[A-Za-z0-9._-]{1,128}(?:/[A-Za-z0-9._-]{1,128}){0,15}")
 _ARG = re.compile(r"[A-Za-z0-9._=:,@+-]{1,128}")
+SKILL_RUNNER_ENTRY = "/opt/tp/supervisor/skill_runner.py"
 _CANARY = re.compile(r"[A-Za-z0-9_-]{8,128}")
 MAX_SEED_FILES = 32
 MAX_SEED_BYTES = 64 * 1024
@@ -131,6 +132,16 @@ def validate_launch(launch: list[str]) -> list[str]:
     if i >= len(launch):
         raise SpecError("launch must name an entrypoint under /artifact")
     entry = launch[i]
+    if entry == SKILL_RUNNER_ENTRY and interp in ("python", "python3"):
+        # The single reviewed exception: the trusted skill runner baked into the
+        # reviewed chamber image (bound by image_id). Its arguments name the
+        # sealed skill directory and operator-named scripts under /artifact.
+        args = launch[i + 1:]
+        if not 2 <= len(args) <= 9 or not all(_ARG.fullmatch(a) and ".." not in a for a in args):
+            raise SpecError("skill runner takes a skill directory and 1-8 script names")
+        if not all(a.endswith(".py") for a in args[1:]):
+            raise SpecError("skill runner scripts must be .py files")
+        return list(launch)
     if not entry.startswith("/artifact/"):
         raise SpecError("entrypoint must live inside the read-only /artifact mount")
     _safe_rel(entry[len("/artifact/"):], "entrypoint")

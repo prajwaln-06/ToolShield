@@ -121,6 +121,10 @@ class PassportGateway:
         binding.verify(passport.body)
         return passport.body, binding
 
+    def _skill_state(self, body):
+        from toolshield.passport.install_skill import installed_state
+        return installed_state(self.registry, body.passport_id, self.workspace, body.subject.artifact_digest)
+
     async def _quarantine(self, pid, reason, detected_at=None):
         detected_at = detected_at or time.monotonic()
         suspended = False
@@ -215,7 +219,12 @@ class PassportGateway:
             async with self.locks.setdefault(pid, asyncio.Lock()):
                 try:
                     body, binding = await asyncio.to_thread(self._check, pid)
-                    if body.subject.kind != "mcp_stdio":
+                    if body.subject.kind == "skill":
+                        # A skill's runner tool exists only where the signed skill
+                        # bytes are installed intact; never as a standalone tool.
+                        if await asyncio.to_thread(self._skill_state, body) != "intact":
+                            continue
+                    elif body.subject.kind != "mcp_stdio":
                         continue
                     cell = await self._cell(pid, body, binding)
                     tools = self._metadata(body, await cell.list_tools())
@@ -289,6 +298,12 @@ class PassportGateway:
                 raise PassportDenied("PASSPORT_INVALID: unknown tool")
             async with self.locks.setdefault(pid, asyncio.Lock()):
                 body, binding = await asyncio.to_thread(self._check, pid)
+                if body.subject.kind == "skill":
+                    state = await asyncio.to_thread(self._skill_state, body)
+                    if state == "changed":
+                        raise PassportDenied("PASSPORT_MISMATCH: installed skill bytes changed")
+                    if state != "intact":
+                        raise PassportDenied("ACTION_DENIED: skill is not installed in this workspace")
                 guard = PassportGuard(self.registry, pid, public_key_hex=self.key.public_key_hex,
                                       allow_fixture=self.allow_fixture)
                 token = guard.begin_call()
