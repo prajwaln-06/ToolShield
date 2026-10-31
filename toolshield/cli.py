@@ -27,6 +27,8 @@ def main():
     configure_sentinel(commands)
     from toolshield.attacks.cli import configure as configure_gallery
     configure_gallery(commands)
+    from toolshield.passport.cli import configure as configure_passport
+    configure_passport(commands)
     demo = commands.add_parser("demo", help="Prepare, run, or verify an isolated synthetic demonstration")
     subs = demo.add_subparsers(dest="action")
     subs.add_parser("reset")
@@ -88,6 +90,9 @@ def main():
     web = commands.add_parser("dashboard", help="Serve local API and built dashboard")
     web.add_argument("--port", type=int, default=8765)
     args = parser.parse_args()
+    if args.command == "passport":
+        args.func(args)
+        return
     if args.command in {"gallery", "zoo"}:
         from toolshield.attacks.cli import execute as execute_gallery
         result = execute_gallery(args)
