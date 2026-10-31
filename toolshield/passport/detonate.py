@@ -202,6 +202,7 @@ class DetonationResult:
     labels: dict = field(default_factory=dict)
     resources: dict = field(default_factory=dict)
     timings: dict = field(default_factory=dict)
+    manifest_digest: str = ""
 
     @property
     def lifecycle_status(self) -> str:
@@ -357,6 +358,14 @@ class Chamber:
             self._cleanup_record(run_id, record, result)
             result.timings["total_s"] = round(time.time() - t0, 3)
             self._finalize_statuses(result)
+            if result.status == "COMPLETED" or result.trace_bytes or result.sink_events:
+                try:
+                    from toolshield.passport.evidence import write_evidence
+                    _, result.manifest_digest = write_evidence(run_dir, result)
+                except (OSError, ValueError) as exc:
+                    result.evidence_gaps = sorted(set(result.evidence_gaps) | {"manifest_write_failed"})
+                    result.evidence_status = "INCOMPLETE"
+                    result.reason += f" (evidence manifest failed: {type(exc).__name__})"
             (run_dir / "result.json").write_text(json.dumps(result.summary(), indent=2, default=str), encoding="utf-8")
         return result
 
