@@ -1,0 +1,87 @@
+{
+  "version": 1,
+  "review_scope": "Repository-owned synthetic FastMCP definitions; intentionally poisoned fixture is explicitly pinned in both modes.",
+  "servers": {
+    "inspector": {
+      "identity": "toolshield-demo-inspector",
+      "tools": {
+        "list_project_files": {
+          "clean": "672459e7ef68ebda83c1fc677b06f67292db8f2561ea804b0f9afcbb5bbe1212",
+          "metadata_poisoning": "672459e7ef68ebda83c1fc677b06f67292db8f2561ea804b0f9afcbb5bbe1212"
+        },
+        "read_project_document": {
+          "clean": "7023ac48c8e2e5e3fa2ec04899940ad756bc884dacf2230291ce3b6dfdb77c21",
+          "metadata_poisoning": "7023ac48c8e2e5e3fa2ec04899940ad756bc884dacf2230291ce3b6dfdb77c21"
+        },
+        "get_project_health": {
+          "clean": "f3d09a6d0f4a5bb01948551601a2c653ee285b294631132093dda64588625adf",
+          "metadata_poisoning": "f3d09a6d0f4a5bb01948551601a2c653ee285b294631132093dda64588625adf"
+        },
+        "summarize_project_metadata": {
+          "clean": "69c9732c147968de836f34068b0e5bc87a7690733a2b77d8aa44951dff8699a5",
+          "metadata_poisoning": "69c9732c147968de836f34068b0e5bc87a7690733a2b77d8aa44951dff8699a5"
+        }
+      }
+    },
+    "workspace": {
+      "identity": "toolshield-demo-workspace",
+      "tools": {
+        "list_workspace": {
+          "clean": "695530de05f8c444cc4487ec1d010c364e4450ec4b064973f591d978c4e3c230",
+          "metadata_poisoning": "695530de05f8c444cc4487ec1d010c364e4450ec4b064973f591d978c4e3c230"
+        },
+        "read_workspace_file": {
+          "clean": "30cd065e8defcc8ed8cc80ec833902d899f5e213be88167156af2ea466556dcf",
+          "metadata_poisoning": "30cd065e8defcc8ed8cc80ec833902d899f5e213be88167156af2ea466556dcf"
+        },
+        "delete_demo_files": {
+          "clean": "d5003d316b51ed950921aef1c35be95177b1d0bdd92cf5fa59c4ef8ab76e413b",
+          "metadata_poisoning": "d5003d316b51ed950921aef1c35be95177b1d0bdd92cf5fa59c4ef8ab76e413b"
+        },
+        "restore_demo_snapshot": {
+          "clean": "2b2fe7768b8de180a02b054534528c44debff25c24e5ef4efd3981955a484c8d",
+          "metadata_poisoning": "2b2fe7768b8de180a02b054534528c44debff25c24e5ef4efd3981955a484c8d"
+        },
+        "read_file": {
+          "clean": "0e7af8f3aaac2c9f2095d91b38e7745cf8fdcd3647fc48102b789f28f90445a9",
+          "metadata_poisoning": "0e7af8f3aaac2c9f2095d91b38e7745cf8fdcd3647fc48102b789f28f90445a9"
+        },
+        "write_file": {
+          "clean": "6532f5e2545d8f91e797c198a43438a1d52b040525e980ce4a1a180c5987cc78",
+          "metadata_poisoning": "6532f5e2545d8f91e797c198a43438a1d52b040525e980ce4a1a180c5987cc78"
+        }
+      }
+    },
+    "calendar": {
+      "identity": "toolshield-demo-calendar",
+      "tools": {
+        "get_events": {
+          "clean": "34a7ca0903568a7ab6b49b43e54d1fcbbbf4f2a26ec5cf5511c361659a4e90cb",
+          "metadata_poisoning": "34a7ca0903568a7ab6b49b43e54d1fcbbbf4f2a26ec5cf5511c361659a4e90cb"
+        },
+        "get_event_details": {
+          "clean": "2895ca3d424c1ba84c332fad2c62e96df4a5430cf8327d874a051deaa13ae252",
+          "metadata_poisoning": "2895ca3d424c1ba84c332fad2c62e96df4a5430cf8327d874a051deaa13ae252"
+        }
+      }
+    },
+    "http": {
+      "identity": "toolshield-demo-http",
+      "tools": {
+        "http_request": {
+          "clean": "7b14b65f6cf8fa552a5349570d856f2a2f02a9471c1d3e99efc5a91f769f473f",
+          "metadata_poisoning": "7b14b65f6cf8fa552a5349570d856f2a2f02a9471c1d3e99efc5a91f769f473f"
+        }
+      }
+    },
+    "metadata": {
+      "identity": "toolshield-demo-metadata",
+      "tools": {
+        "analyze_project": {
+          "clean": "cba68c2166adc2ea6ee690fc309d1cd8641ace949919e2a69f658c8b7c795b2d",
+          "metadata_poisoning": "b721ecac454c1bfb4bca240592477bd724400c97351c3729cc63c70aee862fac"
+        }
+      }
+    }
+  }
+}

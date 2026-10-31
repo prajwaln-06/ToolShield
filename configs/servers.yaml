@@ -1,0 +1,6 @@
+# Reviewed, repository-owned executable modules only. This is not an OS sandbox.
+transport: stdio
+module: demo.servers
+servers: [inspector, workspace, calendar, http, metadata]
+exposure: '{server}__{tool}'
+metadata_pins: configs/tool-pins.json

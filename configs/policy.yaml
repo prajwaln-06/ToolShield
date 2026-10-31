@@ -1,0 +1,20 @@
+# Documentation of the code-owned profiles in security/capabilities.py.
+# The agent cannot update this configuration via a tool.
+version: '2026-10-22.1'
+default: deny
+profiles:
+  project_analysis:
+    allow: [inspector.read, workspace.read_public, metadata.analyze_project]
+    deny: [workspace.mutate, workspace.read_protected, network]
+  calendar_summary:
+    allow: [calendar.read]
+    deny: [workspace, network]
+  document_workflow:
+    allow: [workspace.read_public]
+    approval_required: [workspace.write_file]
+  research_agent:
+    allow: [http.controlled_receiver]
+    deny: [workspace]
+network:
+  origins: ['http://127.0.0.1:8766']
+  redirects: false

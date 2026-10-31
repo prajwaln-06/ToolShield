@@ -1,0 +1,54 @@
+# Local environments, credentials, and caches
+.venv/
+venv/
+.cache/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+.env
+.env.*
+!.env.example
+google_credentials.json
+*service-account*.json
+*.pem
+*.key
+
+# Dependencies and build output
+node_modules/
+dashboard/dist/
+.npm-cache/
+*.tsbuildinfo
+build/
+dist/
+
+# Generated runs and reports
+runtime/
+artifacts/
+evaluation/reports/
+*.log
+
+# Personal notes, assistant state, and local experiments
+.claude/
+.codex/
+.agents/
+.court/
+.impeccable/
+.vscode/
+.idea/
+[Dd][Ee][Ss][Ii][Gg][Nn].md
+[Pp][Rr][Oo][Dd][Uu][Cc][Tt].md
+[Ll][Ee][Aa][Rr][Nn].md
+[Mm][Oo][Dd][Ee][Ll][Ss].md
+*[Ee][Vv][Aa][Ll][Uu][Aa][Tt][Ii][Oo][Nn]*[Rr][Ee][Pp][Oo][Rr][Tt]*.md
+BENCHMARK_RESULTS.md
+test_models.py
+ToolShield_Agentathon_Submission_*.pptx
+ToolShield_Agentathon_Submission_*.pdf
+.DS_Store
+Thumbs.db
+
+# Internal evaluation and planning notes
+docs/LAYA_EVALUATION.md
+docs/FEASIBILITY_V3.md
+docs/MAINTENANCE_DEMO_DESIGN.md
