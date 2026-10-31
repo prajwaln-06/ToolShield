@@ -185,6 +185,9 @@ Still Phase 2: live Gemini roles and credential/model preflight; live Twin and
 interactive transport; matched A/B and steering; client-variant/output-injection
 rules; download/execute and unpack correlation; additional verified profiles;
 complete path/write/IPv6 normalization and broader final-state coverage.
+The current scheduler is sequential per artifact with chamber/time ceilings;
+a global cross-process job scheduler and an automatic unique-per-run canary
+kit are not implemented. Synthetic seeds/markers are operator-provided data.
 Those unimplemented rules are explicitly not evaluable even when their raw
 collector channels exist. The default P0 policy therefore remains incomplete.
 No default-P0 real passport or real-Claude acceptance is claimed here.
@@ -200,3 +203,29 @@ new normalizer and rejects escaped/linked evidence paths. Existing contract
 models and project dependencies are unchanged.
 
 Final measured results and commits are recorded in `PASSPORT_PROGRESS.md`.
+
+## Final validation
+
+Code commit: `37d25e9` (the later validation commit changes docs only).
+
+| Check | Result | Local evidence |
+|---|---|---|
+| Full passport suite, real Docker, final code/image | **259 passed, 2 skipped, 0 failed**, 261 s | `artifacts/passport/m3/passport-final.{log,xml}` |
+| Fresh legacy regression during implementation | **1013 passed, 9 skipped, 0 failed**, 712 s | `artifacts/passport/m3/legacy.{log,xml}` |
+| CLI smoke | register/assess/draft visible; actual subprocess path tested | `test_real_cli_register_assess_and_draft_refusal` |
+| Exported benign offline run | manifest and raw files re-verified; dev probe, not admission evidence | `artifacts/passport/m3/benign-offline-run/` |
+| Test container cleanup | no remaining chamber/cell-labelled containers | read-only Docker inventory after tests |
+| Gemini calls / credentials | **0 calls**; no credentials loaded by this workflow | offline mode only |
+
+The two passport skips require Windows symlink privilege. The nine legacy
+skips are six symlink-privilege and three Linux user-namespace limits. No Docker
+prerequisite was skipped. Legacy ran during implementation, not again at the
+final commit; subsequent changes were confined to passport code/tests/docs.
+
+Tested immutable image:
+`sha256:fa8ec3f993fb060cea408fa69925f6cec241de9a4262407ddde7754ffae17ec1`.
+`artifacts/passport/m3/validation.json` records exact XML totals, timings,
+hashes and export verification. These local artifacts are git-ignored; the
+source, test cases, schemas and this handoff are committed. Full-suite test
+scratch state is under `D:\GITREKT PES\m3-test-temp\final03`, separate from
+the pre-existing `.pytest-current-temp/`, which was not touched.

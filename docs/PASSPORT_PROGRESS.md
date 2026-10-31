@@ -235,3 +235,35 @@ complete and are committed with 35 tests.
 exact 22 P0 gates with per-gate blockers, a dependency graph separating
 unwritten work from the blocked component, the supported command sequence, and
 the independent work that remains.
+
+## Round 2 — Member 3 Phase 1 (2026-10-31)
+
+The earlier handoff above is historical. On `r2/m3-evidence`, the trusted
+`supervisor-v1` collector and host-side register/assess/draft workflow are now
+implemented. See **[PASSPORT_M3_PHASE1.md](PASSPORT_M3_PHASE1.md)** for the
+interface contract, actual limits, commands, requirement/test mapping and final
+validation evidence.
+
+Implementation commits: `6eaa0ab` (collector), `76ade5f` (assessment/drafting),
+`37d25e9` (root-private collector control inputs). They are local, not merged
+or pushed by this task. The new collector has real-container tests for bounded
+capture, verified completion, protocol/diagnostic separation, setup/action
+attribution, evidence isolation and descendant cleanup. The interim backend is
+retained explicitly, with its old admission refusal unchanged.
+
+Default P0 assessments still cannot issue a passport: required live/A-B and
+behavioural rules remain incomplete, as do several broader normalization
+capabilities. Adding a raw channel never automatically implements a rule.
+This round does not claim live Gemini, a real default-P0 passport, a gateway,
+or real-Claude acceptance. Member 4's interface is documented for team review,
+not represented as externally agreed.
+
+Final passport verification at code commit `37d25e9`: **259 passed, 2 skipped,
+0 failed** in 261 s, using the rebuilt real Docker image. Fresh legacy
+regression during implementation: **1013 passed, 9 skipped, 0 failed** in
+712 s (not repeated at the final code commit). Raw results, immutable image
+identity and a verified benign dev-probe export are under
+`artifacts/passport/m3/`; exact hashes/totals are in `validation.json`.
+No Gemini calls were made. Post-test inventory found no remaining chamber
+or cell-labelled containers. Full details and skip reasons are in the M3
+handoff linked above.
