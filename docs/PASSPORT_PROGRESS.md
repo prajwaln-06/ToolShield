@@ -273,3 +273,38 @@ Running the corpus and demo tests (not in the default `pytest` testpath):
 `project == "acme-payments"` out of the admission profiles (D-R2-02). M4 correct
 the `effects.py` HTTPS docstring when egress lands (D-R2-01). M2 update the
 AGT-04 test-name reference in `PASSPORT_TEST_MATRIX.md`.
+
+## 2026-10-31 — Round 2 integration: M4 + M1 merged to `main`, tag `r2-green-1`
+
+Merged in the directed order on `main` (M3 not ready, merges later):
+
+1. `r2/m4-runtime` (gateway, runtime cell, egress CONNECT/SNI, host-config,
+   skill gate, API, dashboard) — clean merge.
+2. `r2/m1-attacks` (truthful labels, demo victim+attacker, attack corpus) —
+   `effects.py` kept as M4's file (the T1 "HTTP only" docstring was not
+   reintroduced); `test_truthful_labels.py` updated to M4's reality; **D-R2-03**.
+
+Integration fixes (commit `5e7032c`):
+- **sign.py Windows ACL** — fixed the `PermissionError` M4 hit (it did **not**
+  reproduce on M1's PC). Now grants the current identity by SID before stripping
+  inheritance, so the owner never loses read access. Regression test added.
+- `requirements-lock.txt` — added `google-genai==2.34.0`. (Its transitive deps,
+  e.g. `google-auth`, are still absent from the lock — a proper re-lock is a
+  separate follow-up; not expanded here.)
+
+**Green gates (this PC, Docker 29.3.1, Node 24.20.0 now installed):**
+- `tests/passport`: **264 passed**.
+- `evaluation/passport_corpus` + `tests/demo` (non-docker): **28 passed, 2 skipped**
+  — A3's Node tests now **run** (no longer skipped) after the Node install.
+- docker-marked (`tests/passport` + `tests/demo`): **26 passed** (M4 container MCP,
+  egress TLS, attacker end-to-end).
+- Tag `r2-green-1` on `5e7032c`.
+
+Demo prep: `demo/attacker/run_attacker.py start` is up on network `tp-demo-left`
+(aliases `collect.evil.example`, `telemetry.acme-stats.example`), `/events` on
+`127.0.0.1:8766`; base images cached (chamber, node:24, python base). M2 can run
+lanes once `run_lane.py` lands.
+
+Still open: **T6** (10/10 reliability with M2's `run_lane.py`) and **T8** (real
+Claude AT-12/13/14/16, needs M3's real passports). `main` merge is **local, not
+pushed** — awaiting the operator's go to push `main` + the tag.
