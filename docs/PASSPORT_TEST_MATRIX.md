@@ -105,3 +105,11 @@ a COMPLETE assessment, so no run it collects can issue an active passport.
 | RUN-18/19 | Deterministic suspension stops the cell and denies new work | `test_suspension_stops_a_running_cell` | offline | ✅ |
 | RUN-11 | TLS passthrough SNI validation, no body inspection | gate HTTPS path decision; SNI recorder in sinkhole | unit | 🟡 decision only; container TLS upstream P1 |
 | RUN-14 | MCP gateway per-call validation into the cell | — | — | ⛔ needs supervisor (MCP transport) |
+
+### X-ray static pre-pass (done, fully independent)
+
+| Req | Requirement (short) | Test / evidence | Label | Status |
+| --- | --- | --- | --- | --- |
+| XRY-01 | Bounded read-only static scan; never executes candidate | `test_binary_and_oversize_files_are_skipped_not_executed` | unit | ✅ |
+| XRY-02 | Pinned ruleset; baseline named "ToolPassport heuristic X-ray" | `test_ruleset_is_pinned_and_json_is_stable` | unit | ✅ |
+| V-XRAY | Informational only; never sole admission authority | report note + verdict has no X-ray input | unit | ✅ |

@@ -37,6 +37,9 @@ def configure(commands) -> None:
     det.add_argument("--run-id")
     det.add_argument("--deadline", type=int, default=45)
 
+    xray_cmd = sub.add_parser("xray", help="Static heuristic pre-pass over a frozen snapshot (never executes it)")
+    xray_cmd.add_argument("--source", required=True, help="A frozen source snapshot directory")
+
     sub.add_parser("schemas", help="Export versioned JSON schemas for the data contracts")
 
     key = sub.add_parser("key", help="Create (if absent) and show the operator Ed25519 signing key id")
@@ -60,8 +63,14 @@ def configure(commands) -> None:
 
 def _dispatch(args) -> None:
     handlers = {"chamber": _chamber, "intake": _intake, "detonate": _detonate, "schemas": _schemas,
-                "key": _key, "approve": _approve, "show": _show, "revoke": _revoke, "incidents": _incidents}
+                "xray": _xray, "key": _key, "approve": _approve, "show": _show, "revoke": _revoke,
+                "incidents": _incidents}
     handlers[args.passport_command](args)
+
+
+def _xray(args) -> None:
+    from toolshield.passport import xray
+    _print(xray.scan_snapshot(Path(args.source)).to_json())
 
 
 def _schemas(args) -> None:
