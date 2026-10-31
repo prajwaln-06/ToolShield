@@ -113,3 +113,29 @@ a COMPLETE assessment, so no run it collects can issue an active passport.
 | XRY-01 | Bounded read-only static scan; never executes candidate | `test_binary_and_oversize_files_are_skipped_not_executed` | unit | ✅ |
 | XRY-02 | Pinned ruleset; baseline named "ToolPassport heuristic X-ray" | `test_ruleset_is_pinned_and_json_is_stable` | unit | ✅ |
 | V-XRAY | Informational only; never sole admission authority | report note + verdict has no X-ray input | unit | ✅ |
+
+### Integration review fixes (commit c243980)
+
+| Req | Requirement (short) | Test / evidence | Label | Status |
+| --- | --- | --- | --- | --- |
+| PPT-01 | Incomplete coverage cannot become an active real passport | `test_interim_backend_can_never_produce_a_real_admission`, `test_cli_refuses_stored_draft_from_interim_backend` | unit+cli | ✅ |
+| PPT-08 | No public path signs an arbitrary body; only a stored draft | `test_cli_cannot_approve_a_hand_written_body` | cli | ✅ |
+| BUILD-08 | Fixture/replay execution modes cannot admit | `test_admission_check_rejects_fixture_replay_devprobe_and_mismatch` | unit | ✅ |
+| SEC-10 | Fixture passports excluded from the production-use path | `test_register_without_admission_is_a_fixture_and_unusable_for_real`, `test_forged_admission_decision_rejected` | unit | ✅ |
+| RUN-19 | Suspension denies new calls and in-flight effect promotion | `test_suspension_denies_new_calls_and_inflight_promotion_but_not_other_passports` | unit | ✅ |
+| AT-15 | Revocation blocks concurrent new work (16 threads) | `test_many_concurrent_calls_after_revocation_all_denied` | unit | ✅ |
+| AT-16 | Another passport unaffected by one suspension | same test (other_guard) | unit | ✅ |
+| PPT-14 | No restore/activate path on guard or registry | `test_guard_has_no_restore_path` | unit | ✅ |
+
+### Passport agent configuration and budget (commit b32d3f4)
+
+| Req | Requirement (short) | Test / evidence | Label | Status |
+| --- | --- | --- | --- | --- |
+| AGT-01/02 | Separate passport roles/settings; legacy six-role runtime untouched | `test_unknown_role_rejected`, legacy suite unchanged | unit | ✅ |
+| AGT-03 | Narrow allowlist loader; process env precedence; .env never rewritten | `test_process_env_takes_precedence_over_dotenv`, `test_loader_ignores_credential_and_unrelated_keys`, `test_loader_never_writes_to_the_env_file` | unit | ✅ |
+| AGT-04 | Per-role + shared model overrides (3.8 Flash default, 4 Argon available) | `test_defaults_use_38_flash_for_implemented_roles`, `test_shared_override_then_per_role_override_wins` | unit | ✅ |
+| AGT-06/BUD-01 | Shared request/token/deadline budget across roles and retries | `test_request_limit_is_shared_across_roles`, `test_token_limit_blocks_further_reservations`, `test_deadline_blocks_reservation` | unit | ✅ |
+| AGT-06 | Provider-reported usage incl. thinking tokens, no hidden text logged | `test_total_tokens_include_thoughts_when_total_absent`, `test_provider_reported_total_is_preferred`, `test_budget_json_is_versioned_and_has_no_prompt_text` | unit | ✅ |
+| BUD-02/03 | Reserve-before-call is concurrency safe; single versioned budget table | `test_concurrent_reservations_never_exceed_the_limit`, `test_profiles_match_the_srs_table` | unit | ✅ |
+| AGT-07 | Twin/Provocateurs declared blocked, not silently absent | `test_blocked_roles_are_reported_as_blocked` | unit | ✅ |
+| AT-07 | Five agent paths make real bounded Gemini requests | — | — | ⬜ live call layer unwritten; Twin/Provocateurs ⛔ |

@@ -111,3 +111,57 @@ clause it serves. Supersede by adding a new entry that names the old one.
   outside the checkout, inbox, runs and artifact export (PPT-09, review
   finding 5). The signing key and registry created during this work live under
   `%LOCALAPPDATA%\ToolPassport`, never in the repo.
+
+## 2026-10-31 — D9. Approval accepts only a stored draft (bypass closed)
+
+- **Problem found in self-review.** `passport approve --draft <file>` loaded any
+  `PassportBody` JSON and signed it. Nothing re-checked the assessment at
+  approval time, so an operator (or a script) could sign a body whose
+  assessment was INCONCLUSIVE/INCOMPLETE, or hand-write one outright. That
+  defeated PPT-01 through the one public path that matters.
+- **Decision.** `approve` now takes `--passport-id` and loads the draft from the
+  protected registry root (`drafts/<pp-id>/`), then re-runs
+  `draft.admission_check` before signing: CLEAN + COMPLETE, assessment and
+  envelope digests matching the body, every run `origin="sealed"` with a real
+  execution mode and matching artifact digest, and a collector backend with no
+  mandatory capability gaps. Exit code 6 with explicit reasons on refusal.
+- Consequence on the interim backend: approval **always** fails. That is
+  correct (SEC-11) and is asserted by a test that runs the real CLI.
+
+## 2026-10-31 — D10. Admission class separates fixtures from real use
+
+- Registry status records `admission_class` ∈ {`real`, `synthetic_fixture`}.
+  `real` requires an `AdmissionDecision` from `admission_check` whose
+  `body_digest` equals the signed body's canonical digest; a forged or
+  mismatched decision is rejected.
+- `check_usable` refuses a `synthetic_fixture` passport unless the caller passes
+  `allow_fixture=True`. Only tests do. Runtime/production callers never do, so
+  test fixtures can never become a production admission (SEC-10, BUILD-08).
+
+## 2026-10-31 — D11. Runtime guard re-reads status per call and per promotion
+
+- `runtime_guard.PassportGuard` re-reads the protected registry at the moment of
+  each call and before **each** promoted file, instead of caching status or
+  using a validity window (RUN-13 forbids v1.0's 60-second gap).
+- `Projection.promote(guard=...)` holds the current and all remaining items as
+  `held_passport_status` the first time the guard refuses, so a suspension
+  mid-promotion cannot land a partial set of effects on the host (RUN-19).
+- The guard exposes no `restore`/`activate`/`resume` method, matching PPT-14.
+
+## 2026-10-31 — D12. Passport agent config is separate; Twin/Provocateurs declared blocked
+
+- `toolshield/passport/agents/{settings,budget}.py` is a new configuration layer.
+  The legacy `toolshield.team` six-role runtime, its role enum and its global
+  prompt registry are untouched (AGT-01/02); the legacy suite is unchanged.
+- Models per operator direction (ample Vertex compute): `gemini-3.8-flash` for
+  Inspector/Analyst/Warden, `gemini-4-argon` available as an explicit override;
+  `gemini-3.5-flash` reserved for the (blocked) Twin's throughput role.
+- `load_passport_env` reads **only** `TOOLPASSPORT_*` model/provider/timeout
+  keys, never credential keys, never overrides the process environment and
+  never rewrites `.env` (AGT-03). Credentials continue to flow through the
+  existing `toolshield.agents.gemini.create_client`.
+- `settings.to_json()` reports `twin` and `provocateurs` as
+  `implemented: false` with a blocked reason, so a reader cannot mistake their
+  absence for a passing path (SEC-08).
+- No provider call is made by this layer; the live-call layer is unwritten and
+  AT-07 stays open.

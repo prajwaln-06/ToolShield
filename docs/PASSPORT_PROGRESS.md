@@ -189,3 +189,49 @@ COMPLETE coverage, so none is passport-eligible.
   Twin transport and on Milestones B/D/E, which are not yet built.
 - Milestone B (runtime projection/cell/egress) is independent of the supervisor
   and is the next buildable work.
+
+### Integration review + agent configuration (commits c243980, b32d3f4)
+
+**Self-review finding (fixed): the approval path was bypassable.**
+`passport approve --draft <file>` signed any `PassportBody` JSON without
+re-checking the assessment. Approval now loads only a *stored draft* from the
+protected registry and re-runs `admission_check` before signing. See
+[D9](PASSPORT_DECISIONS.md). On the interim backend approval always refuses
+(exit 6) — asserted through the real CLI, not just the library.
+
+**Fixture separation:** registry status carries `admission_class`; a passport
+registered without a matching `AdmissionDecision` is `synthetic_fixture` and
+`check_usable` refuses it unless the caller explicitly opts in. Tests opt in;
+runtime callers never do ([D10](PASSPORT_DECISIONS.md)).
+
+**Runtime guard:** `runtime_guard.PassportGuard` re-reads registry status per
+call and per promoted item; suspension mid-promotion holds the current and all
+remaining items as `held_passport_status` ([D11](PASSPORT_DECISIONS.md)).
+
+**Agent configuration (no provider call yet):** separate passport role
+settings and a shared per-artifact budget; Inspector/Analyst/Warden default to
+`gemini-3.8-flash` with `gemini-4-argon` available; Twin and Provocateurs are
+reported `implemented: false` with a blocked reason
+([D12](PASSPORT_DECISIONS.md)).
+
+**Results measured at `b32d3f4` (not inherited from an earlier baseline):**
+
+| Suite | Result | Evidence |
+| --- | --- | --- |
+| `tests/passport` (real Docker) | **215 passed, 2 skipped** (118 s) | `artifacts/passport/handoff/passport-b32d3f4.{txt,xml}` |
+| legacy (`tests/` minus passport) | **1013 passed, 9 skipped** in 549 s (9 m 09 s) | `artifacts/passport/handoff/legacy-b32d3f4.{txt,xml}` |
+| four admission invariants, real CLI | all enforced | `artifacts/passport/handoff/invariants-b32d3f4.json` |
+
+Both passport skips are privileged-symlink limits on Windows; junction-based
+equivalents run and pass.
+
+**Third safety-classifier stop.** Writing the live-Gemini agent runtime was
+halted by the same classifier that halted the supervisor twice. The reason is
+unknown; see `docs/PASSPORT_HANDOFF.md` §3 for the verbatim messages. No
+re-attempt or delegation was made. `settings.py` and `budget.py` were already
+complete and are committed with 35 tests.
+
+**Full handoff:** `docs/PASSPORT_HANDOFF.md` — commit state, evidence, the
+exact 22 P0 gates with per-gate blockers, a dependency graph separating
+unwritten work from the blocked component, the supported command sequence, and
+the independent work that remains.
