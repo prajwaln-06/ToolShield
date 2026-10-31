@@ -1,0 +1,145 @@
+{
+  "$defs": {
+    "ManifestFile": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "maxLength": 300,
+          "title": "Path",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "size": {
+          "minimum": 0,
+          "title": "Size",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "path",
+        "sha256",
+        "size"
+      ],
+      "title": "ManifestFile",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "artifact_digest": {
+      "maxLength": 80,
+      "title": "Artifact Digest",
+      "type": "string"
+    },
+    "capability_levels": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "title": "Capability Levels",
+      "type": "object"
+    },
+    "collector_backend": {
+      "maxLength": 256,
+      "title": "Collector Backend",
+      "type": "string"
+    },
+    "created_at": {
+      "maxLength": 256,
+      "title": "Created At",
+      "type": "string"
+    },
+    "event_count": {
+      "minimum": 0,
+      "title": "Event Count",
+      "type": "integer"
+    },
+    "events_file": {
+      "$ref": "#/$defs/ManifestFile"
+    },
+    "files": {
+      "items": {
+        "$ref": "#/$defs/ManifestFile"
+      },
+      "maxItems": 10000,
+      "title": "Files",
+      "type": "array"
+    },
+    "image_id": {
+      "maxLength": 80,
+      "title": "Image Id",
+      "type": "string"
+    },
+    "label": {
+      "enum": [
+        "offline_execution",
+        "live_model",
+        "replay",
+        "unit_fixture"
+      ],
+      "title": "Label",
+      "type": "string"
+    },
+    "normalizer_version": {
+      "maxLength": 256,
+      "title": "Normalizer Version",
+      "type": "string"
+    },
+    "origin": {
+      "enum": [
+        "dev_probe",
+        "sealed"
+      ],
+      "title": "Origin",
+      "type": "string"
+    },
+    "run_id": {
+      "maxLength": 64,
+      "title": "Run Id",
+      "type": "string"
+    },
+    "schema": {
+      "const": "tp-evidence-manifest/1",
+      "default": "tp-evidence-manifest/1",
+      "title": "Schema",
+      "type": "string"
+    },
+    "statuses": {
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        ]
+      },
+      "title": "Statuses",
+      "type": "object"
+    }
+  },
+  "required": [
+    "run_id",
+    "normalizer_version",
+    "collector_backend",
+    "capability_levels",
+    "statuses",
+    "origin",
+    "image_id",
+    "artifact_digest",
+    "files",
+    "events_file",
+    "event_count",
+    "label",
+    "created_at"
+  ],
+  "title": "EvidenceManifest",
+  "type": "object"
+}

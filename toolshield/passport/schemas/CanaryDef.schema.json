@@ -1,0 +1,34 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "kind": {
+      "enum": [
+        "ssh",
+        "aws",
+        "env",
+        "github",
+        "kubernetes",
+        "other"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "marker": {
+      "pattern": "^[A-Za-z0-9_-]{8,128}$",
+      "title": "Marker",
+      "type": "string"
+    },
+    "path": {
+      "maxLength": 512,
+      "title": "Path",
+      "type": "string"
+    }
+  },
+  "required": [
+    "marker",
+    "path",
+    "kind"
+  ],
+  "title": "CanaryDef",
+  "type": "object"
+}

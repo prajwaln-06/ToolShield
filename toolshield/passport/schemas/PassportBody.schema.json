@@ -1,0 +1,268 @@
+{
+  "$defs": {
+    "ApprovedTool": {
+      "additionalProperties": false,
+      "properties": {
+        "client": {
+          "maxLength": 64,
+          "title": "Client",
+          "type": "string"
+        },
+        "metadata_digest": {
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "title": "Metadata Digest",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 128,
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "client",
+        "metadata_digest"
+      ],
+      "title": "ApprovedTool",
+      "type": "object"
+    },
+    "EgressGrant": {
+      "additionalProperties": false,
+      "properties": {
+        "host": {
+          "maxLength": 253,
+          "title": "Host",
+          "type": "string"
+        },
+        "port": {
+          "maximum": 65535,
+          "minimum": 1,
+          "title": "Port",
+          "type": "integer"
+        },
+        "scheme": {
+          "enum": [
+            "http",
+            "https"
+          ],
+          "title": "Scheme",
+          "type": "string"
+        }
+      },
+      "required": [
+        "scheme",
+        "host",
+        "port"
+      ],
+      "title": "EgressGrant",
+      "type": "object"
+    },
+    "FileGrant": {
+      "additionalProperties": false,
+      "properties": {
+        "ops": {
+          "items": {
+            "enum": [
+              "read",
+              "write"
+            ],
+            "type": "string"
+          },
+          "maxItems": 2,
+          "minItems": 1,
+          "title": "Ops",
+          "type": "array"
+        },
+        "path": {
+          "maxLength": 2100,
+          "title": "Path",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "ops"
+      ],
+      "title": "FileGrant",
+      "type": "object"
+    },
+    "Subject": {
+      "additionalProperties": false,
+      "properties": {
+        "artifact_digest": {
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "title": "Artifact Digest",
+          "type": "string"
+        },
+        "dependency_digest": {
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "title": "Dependency Digest",
+          "type": "string"
+        },
+        "image_id": {
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "title": "Image Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "mcp_stdio",
+            "skill"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "launch_digest": {
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "title": "Launch Digest",
+          "type": "string"
+        },
+        "source_digest": {
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "title": "Source Digest",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "source_digest",
+        "dependency_digest",
+        "artifact_digest",
+        "image_id",
+        "launch_digest"
+      ],
+      "title": "Subject",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Every immutable passport field except the signature (PPT-10). Its\ncanonical digest is the draft digest a human approves (PPT-08).",
+  "properties": {
+    "acknowledged_suspicious": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 64,
+      "title": "Acknowledged Suspicious",
+      "type": "array"
+    },
+    "approved_by": {
+      "maxLength": 128,
+      "title": "Approved By",
+      "type": "string"
+    },
+    "approved_tools": {
+      "items": {
+        "$ref": "#/$defs/ApprovedTool"
+      },
+      "maxItems": 64,
+      "title": "Approved Tools",
+      "type": "array"
+    },
+    "assessment_digest": {
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "title": "Assessment Digest",
+      "type": "string"
+    },
+    "baseline_resources": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 16,
+      "title": "Baseline Resources",
+      "type": "array"
+    },
+    "egress_grants": {
+      "items": {
+        "$ref": "#/$defs/EgressGrant"
+      },
+      "maxItems": 32,
+      "title": "Egress Grants",
+      "type": "array"
+    },
+    "env_names": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 16,
+      "title": "Env Names",
+      "type": "array"
+    },
+    "envelope_digest": {
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "title": "Envelope Digest",
+      "type": "string"
+    },
+    "evidence_manifest_digests": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 64,
+      "title": "Evidence Manifest Digests",
+      "type": "array"
+    },
+    "expires_at": {
+      "maxLength": 32,
+      "title": "Expires At",
+      "type": "string"
+    },
+    "file_grants": {
+      "items": {
+        "$ref": "#/$defs/FileGrant"
+      },
+      "maxItems": 64,
+      "title": "File Grants",
+      "type": "array"
+    },
+    "invocation_contract_digest": {
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "title": "Invocation Contract Digest",
+      "type": "string"
+    },
+    "issued_at": {
+      "maxLength": 32,
+      "title": "Issued At",
+      "type": "string"
+    },
+    "key_id": {
+      "maxLength": 80,
+      "title": "Key Id",
+      "type": "string"
+    },
+    "passport_id": {
+      "pattern": "^pp-[0-9a-f]{16}$",
+      "title": "Passport Id",
+      "type": "string"
+    },
+    "schema": {
+      "const": "tp-passport/1",
+      "default": "tp-passport/1",
+      "title": "Schema",
+      "type": "string"
+    },
+    "subject": {
+      "$ref": "#/$defs/Subject"
+    }
+  },
+  "required": [
+    "passport_id",
+    "subject",
+    "approved_tools",
+    "envelope_digest",
+    "invocation_contract_digest",
+    "file_grants",
+    "egress_grants",
+    "baseline_resources",
+    "env_names",
+    "assessment_digest",
+    "evidence_manifest_digests",
+    "acknowledged_suspicious",
+    "issued_at",
+    "expires_at",
+    "approved_by",
+    "key_id"
+  ],
+  "title": "PassportBody",
+  "type": "object"
+}

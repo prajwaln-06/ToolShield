@@ -1,0 +1,278 @@
+{
+  "additionalProperties": false,
+  "description": "One normalized evidence record (DAT-03, TRC-07).",
+  "properties": {
+    "attribution": {
+      "enum": [
+        "tool_tree",
+        "trusted_setup",
+        "twin_action_tree",
+        "sinkhole",
+        "collector",
+        "unknown"
+      ],
+      "title": "Attribution",
+      "type": "string"
+    },
+    "canaries": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 32,
+      "title": "Canaries",
+      "type": "array"
+    },
+    "channel": {
+      "anyOf": [
+        {
+          "maxLength": 32,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Channel"
+    },
+    "clock": {
+      "enum": [
+        "container_hms",
+        "sink_epoch",
+        "host_epoch",
+        "none"
+      ],
+      "title": "Clock",
+      "type": "string"
+    },
+    "dest_addr": {
+      "anyOf": [
+        {
+          "maxLength": 64,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Dest Addr"
+    },
+    "dest_host": {
+      "anyOf": [
+        {
+          "maxLength": 253,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Dest Host"
+    },
+    "dest_port": {
+      "anyOf": [
+        {
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Dest Port"
+    },
+    "detail": {
+      "default": "",
+      "maxLength": 600,
+      "title": "Detail",
+      "type": "string"
+    },
+    "encodings": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 32,
+      "title": "Encodings",
+      "type": "array"
+    },
+    "errno": {
+      "anyOf": [
+        {
+          "maxLength": 32,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Errno"
+    },
+    "event_id": {
+      "maxLength": 160,
+      "title": "Event Id",
+      "type": "string"
+    },
+    "evidence_ref": {
+      "maxLength": 200,
+      "title": "Evidence Ref",
+      "type": "string"
+    },
+    "flags": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 16,
+      "title": "Flags",
+      "type": "array"
+    },
+    "inferred": {
+      "default": false,
+      "title": "Inferred",
+      "type": "boolean"
+    },
+    "kind": {
+      "maxLength": 40,
+      "title": "Kind",
+      "type": "string"
+    },
+    "observed_ts": {
+      "maxLength": 40,
+      "title": "Observed Ts",
+      "type": "string"
+    },
+    "path": {
+      "anyOf": [
+        {
+          "maxLength": 4096,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Path"
+    },
+    "path_resolution": {
+      "default": "none",
+      "enum": [
+        "kernel",
+        "cwd_join",
+        "dirfd_join",
+        "literal",
+        "unresolved",
+        "none"
+      ],
+      "title": "Path Resolution",
+      "type": "string"
+    },
+    "pid": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Pid"
+    },
+    "ppid": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Ppid"
+    },
+    "requested_path": {
+      "anyOf": [
+        {
+          "maxLength": 4096,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Requested Path"
+    },
+    "run_id": {
+      "maxLength": 64,
+      "title": "Run Id",
+      "type": "string"
+    },
+    "schema": {
+      "const": "tp-event/1",
+      "default": "tp-event/1",
+      "title": "Schema",
+      "type": "string"
+    },
+    "source": {
+      "enum": [
+        "tool_trace",
+        "twin_trace",
+        "sink",
+        "mcp",
+        "fs",
+        "collector"
+      ],
+      "title": "Source",
+      "type": "string"
+    },
+    "source_seq": {
+      "minimum": 0,
+      "title": "Source Seq",
+      "type": "integer"
+    },
+    "status": {
+      "enum": [
+        "attempted",
+        "succeeded",
+        "failed",
+        "unknown",
+        "observed"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "syscall": {
+      "anyOf": [
+        {
+          "maxLength": 32,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Syscall"
+    }
+  },
+  "required": [
+    "event_id",
+    "run_id",
+    "source",
+    "source_seq",
+    "observed_ts",
+    "clock",
+    "attribution",
+    "kind",
+    "status",
+    "evidence_ref"
+  ],
+  "title": "TraceEvent",
+  "type": "object"
+}

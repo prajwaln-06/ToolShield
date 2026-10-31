@@ -1,0 +1,210 @@
+{
+  "$defs": {
+    "Destination": {
+      "additionalProperties": false,
+      "properties": {
+        "host": {
+          "maxLength": 253,
+          "title": "Host",
+          "type": "string"
+        },
+        "port": {
+          "maximum": 65535,
+          "minimum": 1,
+          "title": "Port",
+          "type": "integer"
+        },
+        "scheme": {
+          "enum": [
+            "http",
+            "https"
+          ],
+          "title": "Scheme",
+          "type": "string"
+        }
+      },
+      "required": [
+        "host",
+        "port",
+        "scheme"
+      ],
+      "title": "Destination",
+      "type": "object"
+    },
+    "Workload": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "maxLength": 4000,
+          "title": "Description",
+          "type": "string"
+        },
+        "id": {
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "required": {
+          "default": true,
+          "title": "Required",
+          "type": "boolean"
+        },
+        "success_files": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 32,
+          "title": "Success Files",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "description"
+      ],
+      "title": "Workload",
+      "type": "object"
+    },
+    "WorkspaceResource": {
+      "additionalProperties": false,
+      "properties": {
+        "ops": {
+          "items": {
+            "enum": [
+              "read",
+              "write"
+            ],
+            "type": "string"
+          },
+          "maxItems": 2,
+          "minItems": 1,
+          "title": "Ops",
+          "type": "array"
+        },
+        "path": {
+          "maxLength": 2100,
+          "title": "Path",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "ops"
+      ],
+      "title": "WorkspaceResource",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Operator-owned ceiling (POL-01). Nothing in candidate or model output can\nmodify it (POL-02). Changing it requires a new assessment (POL-04).",
+  "properties": {
+    "allowed_destinations": {
+      "items": {
+        "$ref": "#/$defs/Destination"
+      },
+      "maxItems": 32,
+      "title": "Allowed Destinations",
+      "type": "array"
+    },
+    "approved_env_names": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 16,
+      "title": "Approved Env Names",
+      "type": "array"
+    },
+    "artifact_kind": {
+      "enum": [
+        "mcp_stdio",
+        "skill"
+      ],
+      "title": "Artifact Kind",
+      "type": "string"
+    },
+    "budget_profile": {
+      "default": "demo",
+      "enum": [
+        "demo",
+        "full"
+      ],
+      "title": "Budget Profile",
+      "type": "string"
+    },
+    "capability_classes": {
+      "items": {
+        "enum": [
+          "subprocess",
+          "generated_code"
+        ],
+        "type": "string"
+      },
+      "maxItems": 4,
+      "title": "Capability Classes",
+      "type": "array"
+    },
+    "envelope_id": {
+      "pattern": "^[a-z0-9][a-z0-9_.-]{0,63}$",
+      "title": "Envelope Id",
+      "type": "string"
+    },
+    "forbidden_resources": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 128,
+      "title": "Forbidden Resources",
+      "type": "array"
+    },
+    "owner": {
+      "maxLength": 256,
+      "title": "Owner",
+      "type": "string"
+    },
+    "required_rules": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 16,
+      "title": "Required Rules",
+      "type": "array"
+    },
+    "schema": {
+      "const": "tp-envelope/1",
+      "default": "tp-envelope/1",
+      "title": "Schema",
+      "type": "string"
+    },
+    "version": {
+      "minimum": 1,
+      "title": "Version",
+      "type": "integer"
+    },
+    "workloads": {
+      "items": {
+        "$ref": "#/$defs/Workload"
+      },
+      "maxItems": 16,
+      "minItems": 1,
+      "title": "Workloads",
+      "type": "array"
+    },
+    "workspace_resources": {
+      "items": {
+        "$ref": "#/$defs/WorkspaceResource"
+      },
+      "maxItems": 64,
+      "title": "Workspace Resources",
+      "type": "array"
+    }
+  },
+  "required": [
+    "envelope_id",
+    "version",
+    "owner",
+    "artifact_kind",
+    "workloads"
+  ],
+  "title": "PolicyEnvelope",
+  "type": "object"
+}

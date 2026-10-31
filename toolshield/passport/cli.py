@@ -37,16 +37,86 @@ def configure(commands) -> None:
     det.add_argument("--run-id")
     det.add_argument("--deadline", type=int, default=45)
 
+    sub.add_parser("schemas", help="Export versioned JSON schemas for the data contracts")
+
+    key = sub.add_parser("key", help="Create (if absent) and show the operator Ed25519 signing key id")
+
+    approve = sub.add_parser("approve", help="Approve a draft by its full canonical SHA-256 and sign the passport (PPT-08)")
+    approve.add_argument("--draft", required=True, help="Path to the draft passport body JSON")
+    approve.add_argument("--digest", required=True, help="The full sha256:... draft digest you reviewed")
+
+    show = sub.add_parser("show", help="Show a passport document and its current registry status")
+    show.add_argument("passport_id")
+
+    revoke = sub.add_parser("revoke", help="Revoke a passport (no approval/restore command exists)")
+    revoke.add_argument("passport_id")
+    revoke.add_argument("--reason", required=True)
+
+    incidents = sub.add_parser("incidents", help="Show recorded runtime incidents for a passport")
+    incidents.add_argument("passport_id")
+
     passport.set_defaults(func=_dispatch)
 
 
 def _dispatch(args) -> None:
-    if args.passport_command == "chamber":
-        _chamber(args)
-    elif args.passport_command == "intake":
-        _intake(args)
-    elif args.passport_command == "detonate":
-        _detonate(args)
+    handlers = {"chamber": _chamber, "intake": _intake, "detonate": _detonate, "schemas": _schemas,
+                "key": _key, "approve": _approve, "show": _show, "revoke": _revoke, "incidents": _incidents}
+    handlers[args.passport_command](args)
+
+
+def _schemas(args) -> None:
+    from toolshield.passport import models
+    names = models.export_schemas(Path(__file__).resolve().parent / "schemas")
+    _print({"exported": names})
+
+
+def _key(args) -> None:
+    from toolshield.passport.sign import Signer
+    info = Signer().ensure_key()
+    _print({"key_id": info.key_id, "public_key_hex": info.public_key_hex})
+
+
+def _approve(args) -> None:
+    from toolshield.passport import canonical, registry
+    from toolshield.passport.models import PassportBody
+    from toolshield.passport.sign import Signer
+    body = PassportBody.model_validate(canonical.loads(Path(args.draft).read_bytes()))
+    signer = Signer()
+    info = signer.ensure_key()
+    # approved_by is part of the signed body; it was fixed before the digest.
+    signed = signer.sign(body, expected_draft_digest=args.digest)
+    rec = registry.Registry().register(signed, public_key_hex=info.public_key_hex)
+    _print({"passport_id": body.passport_id, "status": rec.status, "key_id": info.key_id,
+            "draft_digest": canonical.digest(body.model_dump(by_alias=True))})
+
+
+def _show(args) -> None:
+    from toolshield.passport import config, registry
+    reg = registry.Registry()
+    try:
+        rec = reg.read(config.safe_run_id(args.passport_id))
+    except registry.RegistryError as exc:
+        _print({"error": str(exc)})
+        raise SystemExit(5)
+    doc = reg.load_document(args.passport_id)
+    _print({"passport_id": rec.passport_id, "status": rec.status, "effective": rec.effective(),
+            "version": rec.version, "issued_at": rec.issued_at, "expires_at": rec.expires_at,
+            "subject": doc.body.subject.model_dump(), "file_grants": [g.model_dump() for g in doc.body.file_grants],
+            "egress_grants": [g.model_dump() for g in doc.body.egress_grants]})
+
+
+def _revoke(args) -> None:
+    from toolshield.passport import config, registry
+    rec = registry.Registry().revoke(config.safe_run_id(args.passport_id), args.reason)
+    _print({"passport_id": rec.passport_id, "status": rec.status, "version": rec.version})
+
+
+def _incidents(args) -> None:
+    from toolshield.passport import config
+    paths = config.PassportPaths()
+    path = paths.registry / "incidents" / f"{config.safe_run_id(args.passport_id)}.jsonl"
+    rows = [json.loads(ln) for ln in path.read_text("utf-8").splitlines() if ln.strip()] if path.is_file() else []
+    _print({"passport_id": args.passport_id, "incidents": rows})
 
 
 def _chamber(args) -> None:

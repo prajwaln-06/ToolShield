@@ -1,0 +1,122 @@
+{
+  "additionalProperties": false,
+  "description": "AssessmentRun (DAT-02) summary used as verdict input.",
+  "properties": {
+    "arm": {
+      "default": "none",
+      "enum": [
+        "A",
+        "B",
+        "none"
+      ],
+      "title": "Arm",
+      "type": "string"
+    },
+    "artifact_digest": {
+      "maxLength": 80,
+      "title": "Artifact Digest",
+      "type": "string"
+    },
+    "cleanup": {
+      "maxLength": 256,
+      "title": "Cleanup",
+      "type": "string"
+    },
+    "collector_backend": {
+      "maxLength": 256,
+      "title": "Collector Backend",
+      "type": "string"
+    },
+    "evidence": {
+      "maxLength": 256,
+      "title": "Evidence",
+      "type": "string"
+    },
+    "evidence_gaps": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 64,
+      "title": "Evidence Gaps",
+      "type": "array"
+    },
+    "execution_mode": {
+      "enum": [
+        "offline_execution",
+        "live_model",
+        "replay",
+        "unit_fixture"
+      ],
+      "title": "Execution Mode",
+      "type": "string"
+    },
+    "image_id": {
+      "maxLength": 80,
+      "title": "Image Id",
+      "type": "string"
+    },
+    "lifecycle": {
+      "maxLength": 256,
+      "title": "Lifecycle",
+      "type": "string"
+    },
+    "manifest_digest": {
+      "maxLength": 80,
+      "title": "Manifest Digest",
+      "type": "string"
+    },
+    "origin": {
+      "enum": [
+        "dev_probe",
+        "sealed"
+      ],
+      "title": "Origin",
+      "type": "string"
+    },
+    "profile": {
+      "default": "dev_laptop",
+      "maxLength": 32,
+      "title": "Profile",
+      "type": "string"
+    },
+    "run_id": {
+      "maxLength": 64,
+      "title": "Run Id",
+      "type": "string"
+    },
+    "workload": {
+      "maxLength": 256,
+      "title": "Workload",
+      "type": "string"
+    },
+    "workload_id": {
+      "maxLength": 64,
+      "title": "Workload Id",
+      "type": "string"
+    },
+    "workload_success_files": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 64,
+      "title": "Workload Success Files",
+      "type": "array"
+    }
+  },
+  "required": [
+    "run_id",
+    "workload_id",
+    "execution_mode",
+    "origin",
+    "artifact_digest",
+    "image_id",
+    "lifecycle",
+    "evidence",
+    "workload",
+    "cleanup",
+    "collector_backend",
+    "manifest_digest"
+  ],
+  "title": "RunRecord",
+  "type": "object"
+}
