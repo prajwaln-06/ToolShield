@@ -90,4 +90,59 @@ normalized merged stream). Concurrency (BUD-02, default 2) not yet stress-tested
 
 ---
 
-## Phases 2–7 ⬜ Not started — gated on Phase 1 exit (now passed).
+
+---
+
+## Continuation from main@47349bf — machine PRM (2026-10-31)
+
+Starting state: independent review `ToolPassport-main-47349bf-Review.md` (Phase 1
+foundation present; Phases 2–7 not started; six review findings open).
+Branch `toolpassport` created from `main@47349bf` on `D:\GITREKT PES\Agentathon-public`.
+
+### Fresh local baseline (offline_execution, real host)
+
+| Item | Result | Evidence |
+| --- | --- | --- |
+| Interpreter | `.test-venv` Python 3.12.13 (non-Store) | — |
+| Docker | Desktop 29.9.2, linux engine | — |
+| Chamber image rebuilt here | `sha256:22354b86c1d9…` (tag `toolpassport-chamber:dev`) | `artifacts/passport/chamber-manifest.json` |
+| Legacy suite (`tests/` minus `tests/passport`) | **1013 passed, 9 skipped, 0 failed** (542 s) | `artifacts/passport/baseline/legacy-47349bf.{txt,xml}` |
+| Passport suite before changes | 26 passed, 1 skipped (Windows symlink privilege) | console |
+
+The two legacy failures recorded by the previous author
+(`test_t1_registry_applies_to_action_and_broker[...]`) **did not reproduce** on
+this machine in full-suite order. Cause on the author's machine remains
+unestablished; not claimed fixed.
+
+### Interim collector backend and the blocked supervisor
+
+A replacement in-chamber supervisor (bounded FIFO trace capture, separate
+Twin-action trees, RPC transport, end-of-run reaping) was started and **stopped
+by a safety restriction**. Per operator direction it is not being re-attempted
+by any route. The existing Phase-1 shell collector (`detonate.COLLECTOR_SCRIPT`)
+remains the interim backend, **unchanged**, with its limitations explicit in
+`toolshield/passport/capabilities.py` and the test matrix. Requirements that
+depend on the supervisor are tracked as BLOCKED, and incomplete collector
+evidence cannot make a run eligible for a passport.
+
+### Milestone A1 — sinkhole channels (done)
+
+- `sinkhole/match.py` (new): declared finite matcher — plain, base64 (all
+  alignments), base64url, hex, percent-decoding, reversed. Anything else
+  (compression, encryption, splitting) is explicitly undetected.
+- `sinkhole/service.py`: URL/header/body channel scanning; chunked decoding;
+  `body_status` ∈ complete/incomplete/truncated/malformed/malformed_length/
+  ambiguous_framing/unsupported_transfer_encoding/unsupported_method; CONNECT
+  refused; DNS-name canary scan; DNS over TCP; TLS ClientHello/SNI recorder
+  (`payload_inspected: false`); logging failures counted and reported
+  (`tp-sink log_error`); deterministic response fixtures (DET-08); schema
+  `tp-sink/2` on every event.
+- Tests: `tests/passport/test_sinkhole_v2.py` (28, unit, real loopback sockets),
+  `tests/passport/test_sinkhole_container.py` (1, offline_execution, real
+  chamber; asserts `schema == tp-sink/2` so the earlier image's code cannot pass
+  it). Runtime loading path verified: the sink is bind-mounted read-only from
+  `toolshield/passport/sinkhole/` and runs `service.py`, which loads `match.py`
+  by file path because the in-container interpreter has no package path.
+- Observed: in-container DNS (UDP and TCP) traverses Docker's embedded resolver
+  `127.0.0.11`, which forwards only to the configured `--dns` sink address. The
+  sink still records every query.
