@@ -7,11 +7,9 @@ service is the cell's own egress gate (RUN-08). Direct external routes, host
 services, metadata and alternate resolvers are unreachable. Writes land in the
 projection and are promoted only through :mod:`toolshield.passport.projection`.
 
-MCP stdio transport into the cell and per-call gateway validation depend on the
-in-chamber supervisor, which is BLOCKED (see docs/PASSPORT_DECISIONS.md D5). So
-this P0 cell proves the *enforcement boundary* with a direct-syscall workload,
-not an MCP-driven tool loop. Suspension/revocation stop the cell and deny new
-work via the registry; that logic is here and supervisor-independent.
+RuntimeCell retains the original one-shot boundary probe. MCPRuntimeCell adds
+a long-lived container stdio transport for the passport gateway. It does not
+replace M3's assessment evidence supervisor or make real admission possible.
 """
 from __future__ import annotations
 
@@ -110,7 +108,7 @@ class RuntimeCell:
             res.cleanup_ok = self._cleanup(net, gate, cell, created)
         return res
 
-    def _start_gate(self, name, net, gate_ip, cell_id, image, grants, tripwires):
+    def _start_gate(self, name, net, gate_ip, cell_id, image, grants, tripwires, *, controlled=True):
         import json
         gate_src = str((Path(__file__).resolve().parent).as_posix())
         grants_json = json.dumps([g.model_dump() for g in grants])
@@ -133,12 +131,20 @@ class RuntimeCell:
             "threading.Thread(target=up.serve_forever, daemon=True).start()\n"
             "def resolver(host, port):\n"
             "    return ('127.0.0.1', upp, ['127.0.0.1'])\n"
-            "g=GateServer(grants, resolver, tripwires=tw, demo_controlled={'127.0.0.1'})\n"
+            "if os.environ.get('TP_PRODUCTION') == '1':\n"
+            "    def resolver(host, port):\n"
+            "        import socket\n"
+            "        ips=sorted({a[4][0] for a in socket.getaddrinfo(host,port,family=socket.AF_INET,type=socket.SOCK_STREAM)})\n"
+            "        return (ips[0], port, ips)\n"
+            "g=GateServer(grants, resolver, tripwires=tw, demo_controlled={'127.0.0.1'} if os.environ.get('TP_PRODUCTION') != '1' else set(), enable_connect=True, strict_upstream=True)\n"
             "g.start('0.0.0.0', 80)\n"
-            "def dump():\n"
-            "    while True:\n"
-            "        open('/gate/events.json','w').write(json.dumps([vars(e) for e in g.events])); time.sleep(0.3)\n"
-            "threading.Thread(target=dump, daemon=True).start()\n"
+            "audit_lock=threading.Lock()\n"
+            "def audit(event):\n"
+            "    with audit_lock:\n"
+            "        with open('/gate/events.tmp','w') as f: json.dump([vars(e) for e in g.events],f); f.flush(); os.fsync(f.fileno())\n"
+            "        os.replace('/gate/events.tmp','/gate/events.json')\n"
+            "        if event is not None: print('tp-gate-event '+json.dumps(vars(event)),flush=True)\n"
+            "g.audit=audit; audit(None)\n"
             "print('tp-gate ready', flush=True)\n"
             "while True: time.sleep(1)\n"
         )
@@ -148,9 +154,14 @@ class RuntimeCell:
                 "--pids-limit", "64", "--memory", "256m", "--memory-swap", "256m",
                 "-v", "/gate", "--tmpfs", "/tmp:rw,size=8m",
                 "-e", "TP_GRANTS=" + grants_json, "-e", "TP_TRIPWIRES=" + ",".join(tripwires),
+                "-e", "TP_PRODUCTION=" + ("0" if controlled else "1"),
                 "-v", f"{gate_src}:/mnt/tp:ro",
                 "--entrypoint", "/usr/bin/tini", image, "-s", "--", "python", "-c", runner]
         self.docker.check(args, timeout=30, label="cell gate")
+        if not controlled:
+            # Only the trusted gate has an external interface. The candidate
+            # remains solely on its internal per-passport network.
+            self.docker.check(["network", "connect", "bridge", name], timeout=15, label="gate external network")
 
     def _run_cell(self, name, net, gate_ip, cell_id, image, proj, artifact_dir, launch, deadline):
         workspace = str((proj / "workspace").resolve().as_posix())
@@ -176,14 +187,18 @@ class RuntimeCell:
         log = self.docker.run(["logs", name], timeout=10).stdout[: config.OUTPUT_LIMIT]
         return (None if result.timed_out else result.returncode), log
 
-    def _gate_events(self, gate):
+    def _gate_events(self, gate, *, strict=False):
         import json
         res = self.docker.run(["exec", gate, "cat", "/gate/events.json"], timeout=10)
         if res.ok and res.stdout.strip():
             try:
                 return json.loads(res.stdout)
             except ValueError:
+                if strict:
+                    raise DockerError("gate audit corrupt")
                 return []
+        if strict:
+            raise DockerError("gate audit unavailable")
         return []
 
     def _wait(self, name, token, deadline):
@@ -221,3 +236,261 @@ def enforce_suspension(registry, passport_id: str, reason: str, cell: RuntimeCel
                 "cell_stopped": stopped, "deterministic": True}
     registry.record_incident(passport_id, incident)
     return incident
+
+
+class MCPRuntimeCell:
+    """Long-lived stdio MCP candidate in an isolated Docker container.
+
+    A dedicated task owns the SDK context managers (AnyIO task affinity).
+    Runtime egress is proxy-only; direct sockets have no external route on the
+    internal network. No host credentials, workspace or Docker socket are mounted.
+    """
+
+    def __init__(self, body, binding, workspace, paths):
+        import asyncio
+        self.body, self.binding, self.paths = body, binding, paths
+        self.runtime = RuntimeCell(paths=paths, image_id=body.subject.image_id)
+        self.id = "mcp-" + uuid4().hex[:16]
+        self.name = f"tp-cell-{self.id}"
+        self.net = f"tp-cell-net-{self.id}"
+        self.gate = f"tp-cell-gate-{self.id}"
+        self.work_volume = f"tp-cell-work-{self.id}"
+        self.root = paths.run_dir(self.id)
+        from toolshield.passport.projection import Projection
+        self.projection = Projection(self.root / "projection", workspace, body.file_grants)
+        self.queue = asyncio.Queue(maxsize=32)
+        self.worker = None
+        self.ready = None
+        self.closed = False
+        self.prepared = False
+        self._close_task = None
+        self.gate_process = None
+        self.gate_task = None
+        self.egress_denied = False
+        self.gate_monitor_error = None
+        self.created = {"net": False, "gate": False, "cell": False}
+
+    async def start(self):
+        import asyncio
+        self.ready = asyncio.get_running_loop().create_future()
+        await asyncio.to_thread(self._prepare)
+        if self.closed:
+            await asyncio.to_thread(self._cleanup_owned)
+            raise DockerError("MCP cell suspended while preparing")
+        self.prepared = True
+        await self._start_gate_monitor()
+        self.worker = asyncio.create_task(self._serve())
+        await asyncio.wait_for(asyncio.shield(self.ready), 30)
+
+    def _prepare(self):
+        import shutil
+        from toolshield.passport.detonate import tree_digest
+        self.binding.verify(self.body)
+        self.projection.materialize()
+        self.snapshot = self.root / "artifact"
+        shutil.copytree(self.binding.artifact_dir, self.snapshot)
+        if tree_digest(self.snapshot)[0] != self.body.subject.artifact_digest:
+            raise DockerError("PASSPORT_MISMATCH: private artifact copy changed")
+        octet = self.runtime._octet()
+        self.gate_ip = GATE_IP.format(octet=octet)
+        self.runtime.docker.check(["network", "create", "--internal", "--subnet",
+            CELL_SUBNET.format(octet=octet), *self.runtime._labels(self.id, "network"), self.net],
+            timeout=30, label="MCP cell network")
+        self.created["net"] = True
+        self.runtime._start_gate(self.gate, self.net, self.gate_ip, self.id,
+                                 self.body.subject.image_id, self.body.egress_grants, [], controlled=False)
+        self.created["gate"] = True
+        self.runtime._wait(self.gate, "tp-gate ready", 20)
+        # A named tmpfs volume remains byte-bounded and can be snapshotted by
+        # Docker's archive API while the candidate PID namespace is paused.
+        self.runtime.docker.check(["volume", "create", "--driver", "local", "--opt", "type=tmpfs",
+            "--opt", "device=tmpfs", "--opt", f"o=size={config.WORK_TMPFS_BYTES},uid={config.CANDIDATE_UID},gid={config.CANDIDATE_GID}",
+            *self.runtime._labels(self.id, "work"), self.work_volume], timeout=15, label="bounded workspace volume")
+        # Create first so cleanup knows the identity even if attach/initialize fails.
+        args = ["create", "-i", "--pull", "never", "--name", self.name, "--network", self.net,
+            *self.runtime._labels(self.id, "cell"), "--read-only", "--cap-drop", "ALL",
+            "--security-opt", "no-new-privileges", "--user", f"{config.CANDIDATE_UID}:{config.CANDIDATE_GID}",
+            "--pids-limit", str(config.CANDIDATE_PIDS), "--memory", str(config.CANDIDATE_MEMORY_BYTES),
+            "--memory-swap", str(config.CANDIDATE_MEMORY_BYTES), "--cpus", "1", "--ipc", "private",
+            "--log-driver", "local", "--log-opt", "max-size=1m", "--log-opt", "max-file=2",
+            "--tmpfs", f"/tmp:rw,noexec,nosuid,nodev,size={config.TMP_TMPFS_BYTES}",
+            "--tmpfs", f"/home/tp:rw,nosuid,nodev,size=8m,uid={config.CANDIDATE_UID},gid={config.CANDIDATE_GID}",
+            "--mount", f"type=volume,source={self.work_volume},target=/workspace,volume-nocopy",
+            "--tmpfs", f"/state:rw,nosuid,nodev,size=8m,uid={config.CANDIDATE_UID},gid={config.CANDIDATE_GID}",
+            "-v", f"{self.projection.workspace.resolve().as_posix()}:/seed:ro",
+            "-v", f"{self.snapshot.resolve().as_posix()}:/artifact:ro",
+            "-e", "HOME=/home/tp", "-e", f"HTTP_PROXY=http://{self.gate_ip}:80",
+            "-e", f"HTTPS_PROXY=http://{self.gate_ip}:80", "--workdir", "/workspace",
+            "--entrypoint", "/usr/bin/tini", self.body.subject.image_id, "-s", "--", "sh", "-c",
+            'cp -R /seed/. /workspace/ && exec "$@"', "tp", *self.binding.launch]
+        self.runtime.docker.check(args, timeout=30, label="MCP cell create")
+        self.created["cell"] = True
+
+    async def _serve(self):
+        import asyncio
+        import os
+        import sys
+        from mcp import ClientSession, StdioServerParameters
+        from mcp.client.stdio import stdio_client
+        from datetime import timedelta
+        pending = None
+        try:
+            env = {k: v for k, v in os.environ.items() if k.upper() in
+                   {"PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "USERPROFILE"}}
+            params = StdioServerParameters(command=sys.executable,
+                args=["-I", str(Path(__file__).with_name("runtime_transport.py")), self.runtime.docker.executable,
+                      self.name], env=env)
+            # Bound stderr to a file through Docker's own local log driver;
+            # stdio_client separates stderr from protocol stdout.
+            async with stdio_client(params) as (read, write):
+                async with ClientSession(read, write, read_timeout_seconds=timedelta(seconds=30)) as session:
+                    await session.initialize()
+                    self.ready.set_result(True)
+                    while True:
+                        op, payload, pending = await self.queue.get()
+                        if op == "list":
+                            value = (await session.list_tools()).tools
+                        else:
+                            value = await session.call_tool(payload[0], payload[1])
+                        if not pending.done():
+                            pending.set_result(value)
+                        pending = None
+        except BaseException as exc:
+            error = DockerError("MCP cell stopped or protocol failed: " + type(exc).__name__)
+            if self.ready and not self.ready.done():
+                self.ready.set_exception(error)
+            if pending and not pending.done():
+                pending.set_exception(error)
+            while not self.queue.empty():
+                _, _, waiter = self.queue.get_nowait()
+                if not waiter.done():
+                    waiter.set_exception(error)
+
+    async def _request(self, op, payload=None):
+        import asyncio
+        if self.closed or not self.worker or self.worker.done():
+            raise DockerError("MCP cell unavailable")
+        waiter = asyncio.get_running_loop().create_future()
+        await self.queue.put((op, payload, waiter))
+        return await asyncio.wait_for(waiter, 35)
+
+    async def list_tools(self):
+        return await self._request("list")
+
+    async def call_tool(self, name, arguments):
+        result = await self._request("call", (name, arguments))
+        # The demo gate writes denied destinations to trusted container state.
+        events = await __import__('asyncio').to_thread(self.runtime._gate_events, self.gate, strict=True)
+        if any(not e.get("allow", False) for e in events):
+            raise DockerError("PASSPORT_INVALID: egress violation; suspend cell")
+        return result
+
+    async def check_health(self):
+        """Observe gate denials independently of whether a tool call returns."""
+        import asyncio
+        if not self.prepared or self.closed:
+            return
+        if self.worker is not None and self.worker.done():
+            raise DockerError("runtime MCP transport failed")
+        if self.gate_task is not None and self.gate_task.done():
+            raise DockerError("gate event stream unavailable")
+        if self.egress_denied:
+            raise DockerError("egress violation")
+
+    async def _start_gate_monitor(self):
+        """Persistent trusted gate stream; no Docker exec startup in the hot loop."""
+        import asyncio
+        import os
+        from toolshield.passport.config import DOCKER_ENDPOINT
+        env = {k: v for k, v in os.environ.items() if k.upper() in
+               {"PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "USERPROFILE"}}
+        self.gate_process = await asyncio.create_subprocess_exec(self.runtime.docker.executable,
+            "--host", DOCKER_ENDPOINT, "logs", "--follow", self.gate, env=env,
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL, limit=16384,
+            creationflags=__import__('subprocess').CREATE_NO_WINDOW if os.name == "nt" else 0)
+        self.gate_task = asyncio.create_task(self._gate_stream())
+
+    async def _gate_stream(self):
+        import json
+        try:
+            while line := await self.gate_process.stdout.readline():
+                if line.startswith(b"tp-gate-event "):
+                    event = json.loads(line[len(b"tp-gate-event "):])
+                    if not event.get("allow", False):
+                        self.egress_denied = True
+        except Exception as exc:
+            self.gate_monitor_error = type(exc).__name__
+
+    async def pause(self):
+        import asyncio
+        await asyncio.to_thread(self.runtime.docker.check, ["pause", self.name], timeout=5, label="pause cell")
+
+    async def resume(self):
+        import asyncio
+        if not self.closed:
+            await asyncio.to_thread(self.runtime.docker.check, ["unpause", self.name], timeout=5, label="resume cell")
+
+    async def capture_projection(self):
+        """Copy only the bounded tmpfs while the entire candidate is paused."""
+        import asyncio
+        import shutil
+        snapshots = self.root / "snapshots"
+        new_root = snapshots / uuid4().hex
+        new_root.mkdir(parents=True)
+        await asyncio.to_thread(self.runtime.docker.check,
+            ["cp", f"{self.name}:/workspace", str(new_root / "workspace")], timeout=20, label="snapshot workspace")
+        previous = self.projection.root
+        self.projection.root = new_root
+        if previous.parent == snapshots:
+            await asyncio.to_thread(shutil.rmtree, previous)
+
+    async def close(self):
+        import asyncio
+        if self._close_task is None:
+            self.closed = True
+            self._close_task = asyncio.create_task(self._shutdown())
+        await asyncio.shield(self._close_task)
+
+    async def _shutdown(self):
+        import asyncio
+        # Kill first: Docker rm/pause teardown may be slower than the admission
+        # watcher. Ownership is verified, including partially created resources.
+        await asyncio.to_thread(self._cleanup_owned)
+        if self.worker:
+            self.worker.cancel()
+            await asyncio.gather(self.worker, return_exceptions=True)
+        if self.gate_task:
+            self.gate_task.cancel()
+            await asyncio.gather(self.gate_task, return_exceptions=True)
+        if self.gate_process and self.gate_process.returncode is None:
+            try:
+                self.gate_process.kill()
+            except ProcessLookupError:
+                pass
+            await self.gate_process.wait()
+
+    def _cleanup_owned(self):
+        import json
+        for name, component in ((self.name, "cell"), (self.gate, "gate")):
+            inspected = self.runtime.docker.run(["inspect", name], timeout=5)
+            if not inspected.ok:
+                continue
+            row = json.loads(inspected.stdout)[0]
+            labels = row.get("Config", {}).get("Labels", {})
+            if (labels.get(config.OWNER_LABEL) != "cell" or labels.get(config.RUN_LABEL) != self.id
+                    or labels.get(config.COMPONENT_LABEL) != component):
+                raise DockerError("refusing cleanup of foreign cell resource")
+            self.runtime.docker.run(["kill", row["Id"]], timeout=5)
+            self.runtime.docker.check(["rm", "--force", "--volumes", row["Id"]], timeout=10, label="remove owned cell")
+        inspected = self.runtime.docker.run(["network", "inspect", self.net], timeout=5)
+        if inspected.ok:
+            row = json.loads(inspected.stdout)[0]
+            labels = row.get("Labels", {})
+            if labels.get(config.OWNER_LABEL) == "cell" and labels.get(config.RUN_LABEL) == self.id:
+                self.runtime.docker.check(["network", "rm", row["Id"]], timeout=10, label="remove owned network")
+        inspected = self.runtime.docker.run(["volume", "inspect", self.work_volume], timeout=5)
+        if inspected.ok:
+            row = json.loads(inspected.stdout)[0]
+            labels = row.get("Labels", {})
+            if labels.get(config.OWNER_LABEL) == "cell" and labels.get(config.RUN_LABEL) == self.id:
+                self.runtime.docker.check(["volume", "rm", self.work_volume], timeout=10, label="remove owned workspace")

@@ -398,6 +398,8 @@ from toolshield.sentinel.api import router as sentinel_router
 app.include_router(sentinel_router)
 from toolshield.attacks.api import router as gallery_router
 app.include_router(gallery_router)
+from toolshield.passport.api import router as passport_router
+app.include_router(passport_router)
 
 DIST = ROOT / "dashboard" / "dist"
 if (DIST / "assets").is_dir():

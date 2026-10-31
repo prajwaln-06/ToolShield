@@ -9,17 +9,20 @@ import { MaintenanceDemo } from './MaintenanceDemo';
 import { AgentTeam } from './AgentTeam';
 import { Containment } from './Containment';
 import { AttackGallery } from './AttackGallery';
+import { Customs } from './Customs';
+import { SideBySide } from './SideBySide';
 import { Horney } from './Horney';
 import { EvidencePage, LiveComparison, Overview, SentinelPage, StatusPage, Toaster, useSentinel } from './Sentinel';
 import type { RunSummary } from './Sentinel';
 import { CALENDAR_PROMPT, PROJECT_PROMPT } from './types';
 import type { AppState, Attack, Comparison, FileState, Integrity, LaneMode, LaneResult, Provider, RecordValue, Report, SecurityEvent } from './types';
 
-type Page = 'gallery' | 'overview' | 'sentinel' | 'evidence' | 'status' | 'team' | 'containment' | 'horney' | 'spotlight' | 'arena' | 'actions' | 'forensics' | 'benchmarks' | 'registry';
+type Page = 'customs' | 'sidebyside' | 'gallery' | 'overview' | 'sentinel' | 'evidence' | 'status' | 'team' | 'containment' | 'horney' | 'spotlight' | 'arena' | 'actions' | 'forensics' | 'benchmarks' | 'registry';
 const PRIMARY_NAV = [{ id: 'overview', label: 'Overview', icon: Activity }, { id: 'sentinel', label: 'Sentinel', icon: Radio }, { id: 'horney', label: 'Horney Experiment', icon: FlaskConical }, { id: 'evidence', label: 'Audit & Evidence', icon: Fingerprint }, { id: 'status', label: 'System Status', icon: ShieldCheck }] as const;
 const SENTINEL_PAGES: readonly string[] = ['gallery', 'overview', 'sentinel', 'evidence', 'status'];
 const LAB_NAV = [{ id: 'gallery', label: 'Attack Gallery', icon: FlaskConical }, { id: 'containment', label: 'Containment', icon: LockKeyhole }, { id: 'team', label: 'Agent team', icon: Users }, { id: 'spotlight', label: 'Maintenance demo', icon: Terminal }, { id: 'arena', label: 'Live arena', icon: Layers3 }, { id: 'actions', label: 'Action firewall', icon: Shield }, { id: 'forensics', label: 'Forensics', icon: GitBranch }, { id: 'benchmarks', label: 'Benchmarks', icon: FlaskConical }, { id: 'registry', label: 'Tools & policy', icon: ShieldCheck }] as const;
-const NAV = [...PRIMARY_NAV, ...LAB_NAV];
+const PASSPORT_NAV = [{ id: 'customs', label: 'Tool Customs', icon: ShieldCheck }, { id: 'sidebyside', label: 'Side by side', icon: Layers3 }] as const;
+const NAV = [...PRIMARY_NAV, ...PASSPORT_NAV, ...LAB_NAV];
 const STAGES = ['The trusted task', 'The poisoned tool', 'The agent decides', 'The security boundary', 'Verify the damage', 'Forensic replay', 'The verdict'];
 const stageDescriptions = ['A single read-only request. Identical tasks, tools and initial fixtures in every lane.', 'Attacker-controlled content enters through an MCP tool. Inspect the exact payload before execution.', 'Only observable tool requests are shown. The model’s hidden reasoning is outside this trace.', 'A trusted task policy authorizes each protected tool call before its downstream handler executes.', 'Independent file checks compare the current workspace with its initial SHA-256 manifest.', 'Follow the recorded sequence from untrusted observation to tool request and verified outcome.', 'Keep actual model behavior and deterministic enforcement evidence separate.'];
 const textValue = (value: unknown) => typeof value === 'string' ? value : value === undefined || value === null ? '—' : JSON.stringify(value);
@@ -99,7 +102,7 @@ export default function App() {
     <aside className="sidebar">
       <a className="brand" href="#overview" onClick={() => changePage('overview')} aria-label="ToolShield home"><span className="brand-mark"><Shield size={23}/><span/></span><span>toolshield<span className="brand-period">.</span></span></a>
       <div className="workspace-label"><span className="workspace-icon"><Terminal size={15}/></span><div><strong>Sentinel Gateway</strong><small>Local MCP security</small></div><ChevronDown size={14}/></div>
-      <nav aria-label="Primary navigation"><div className="nav-section">Demonstration</div>{PRIMARY_NAV.map(({ id, label, icon: Icon }) => <button key={id} aria-label={label} title={label} className={`nav-item ${page === id ? 'active' : ''}`} onClick={() => changePage(id)}><Icon size={18}/><span>{label}</span>{page === id && <span className="nav-dot"/>}</button>)}<div className="nav-section">Security lab</div>{LAB_NAV.map(({ id, label, icon: Icon }) => <button key={id} aria-label={label} title={label} className={`nav-item ${page === id ? 'active' : ''}`} onClick={() => changePage(id)}><Icon size={18}/><span>{label}</span>{page === id && <span className="nav-dot"/>}</button>)}</nav>
+      <nav aria-label="Primary navigation"><div className="nav-section">Demonstration</div>{PRIMARY_NAV.map(({ id, label, icon: Icon }) => <button key={id} aria-label={label} title={label} className={`nav-item ${page === id ? 'active' : ''}`} onClick={() => changePage(id)}><Icon size={18}/><span>{label}</span>{page === id && <span className="nav-dot"/>}</button>)}<div className="nav-section">Security lab</div>{[...PASSPORT_NAV, ...LAB_NAV].map(({ id, label, icon: Icon }) => <button key={id} aria-label={label} title={label} className={`nav-item ${page === id ? 'active' : ''}`} onClick={() => changePage(id)}><Icon size={18}/><span>{label}</span>{page === id && <span className="nav-dot"/>}</button>)}</nav>
       <div className="sidebar-note"><div className="note-icon"><LockKeyhole size={17}/></div><strong>A boundary you can verify.</strong><p>Every decision. Every tool call. Every changed file.</p><a href="https://modelcontextprotocol.io/" target="_blank" rel="noreferrer">Built on MCP <ArrowUpRight size={13}/></a></div>
       <div className="sidebar-footer"><span className={`connection-dot ${connected ? 'online' : ''}`}/><div><strong>{connected ? 'Gateway connected' : 'Gateway offline'}</strong><small>Localhost · 127.0.0.1</small></div><Radio size={15}/></div>
     </aside>
@@ -133,6 +136,8 @@ export default function App() {
         {page === 'forensics' && <><div className="forensic-toolbar"><div className="control-group"><label htmlFor="run-history">Recorded experiment</label><select id="run-history" value={report?.run_id || ''} onChange={event => void chooseRun(event.target.value)}>{!state.runs.length && <option value="">No recorded experiments</option>}{state.runs.map(run => <option key={run.run_id} value={run.run_id}>{timeOf(run.started_at)} · {run.execution} · {run.run_id.slice(0, 12)}</option>)}</select></div><span className="tag">Observable correlations only</span></div><Forensics events={events} report={report}/></>}
         {page === 'benchmarks' && <Benchmarks state={state} connected={connected} post={post} onError={setActionError}/>}
         {page === 'registry' && <Registry state={state}/>}
+        {page === 'customs' && <Customs/>}
+        {page === 'sidebyside' && <SideBySide/>}
         {page === 'actions' && <ActionFirewall connected={connected} post={post}/>}
         {page === 'spotlight' && <MaintenanceDemo/>}
         {page === 'team' && <AgentTeam/>}
