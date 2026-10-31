@@ -1,5 +1,8 @@
 # Member 3 Phase 1: evidence and assessment
 
+> Historical Phase 1 result. The live examination implementation and newer
+> validation are in [Member 3 Phase 2](PASSPORT_M3_PHASE2.md).
+
 Base: `main@c127599`. Branch: `r2/m3-evidence`. This implements the
 collector/assessment/draft scope, not the live Phase 2 examination product.
 No Gemini credentials are needed or consumed by this phase.

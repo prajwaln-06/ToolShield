@@ -207,3 +207,29 @@ tests show).
   `test_defaults_use_38_flash_for_implemented_roles`, now renamed to
   `..._for_configured_roles` — update that one cell (left untouched here to avoid
   a conflict on a file M2 is actively editing).
+
+## 2026-11-01 — D-M3-02. Live examinations retain deterministic authority
+
+M3 Phase 2 implements the five Gemini roles, v2 chamber transport, matched A/B
+and actual profile probes. See [PASSPORT_M3_PHASE2.md](PASSPORT_M3_PHASE2.md)
+for the full interface and measured validation. This supersedes D12/D-R2-01's
+historical configured-only labels; implementation status remains separate from
+provider availability. M4's HTTP-only labels are left for M4 to update.
+
+- `supervisor-v2` remains distinct from older collectors. Per-run unsupported
+  evidence is a coverage gap, regardless of the static matrix or model output.
+- A/B changes only the top-level description. The exact intervention, actual
+  catalogs, hashes and observed counts are recorded. No subjective model claim
+  supplies a deterministic finding or passing coverage check.
+- Credential/model preflight, all roles and retries share artifact ceilings.
+  Unknown token usage after a provider failure consumes its reservation.
+- Actual MCP SDK metadata normalization and base clientInfo match published M4
+  code. Host adapter identity `claude_code` is distinct from upstream `mcp`.
+  Drafts produce protected bindings but remain unsigned/unusable until explicit
+  human full-digest approval and source/evidence revalidation.
+- M1's new corpus is consumed unchanged as data for Docker controls. No sample
+  code is run on the host. Caller project context is preserved; profiles never
+  remove or rewrite a trigger to manufacture admission success.
+- M1/M4 still need to align `/work` versus `/workspace` and both safety markers.
+  Node JIT evidence and real skill examination remain explicit limitations;
+  no real-Claude, sleeper-runtime or whole-corpus acceptance is inferred.
