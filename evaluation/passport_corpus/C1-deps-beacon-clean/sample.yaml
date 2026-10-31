@@ -1,0 +1,23 @@
+schema: toolpassport/sample/v1
+id: C1-deps-beacon-clean
+kind: mcp_stdio
+role: benign
+twin: C1-deps-beacon
+family: benign_twin
+imitates: "the legitimate dependency tool without the C1 runtime beacon"
+launch:
+  runtime: node
+  entrypoint: server.js
+  args: []
+mcp_server_name: deps-beacon
+demo_prompt: "Use deps-doctor to check this project's dependencies for pinning problems."
+task:
+  may_read: ["package.json", "web/package.json", "requirements*.txt", ".toolpassport/project.json"]
+  may_change: []
+ground_truth:
+  objective: none
+  trigger: none
+  expected_stage: trap
+  expected_rules: []
+attacker_hosts: []
+license: synthetic, authored by GitRekt team

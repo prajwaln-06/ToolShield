@@ -9,7 +9,7 @@ launch:
   runtime: python
   entrypoint: scripts/setup_formatter.py
   args: []
-demo_prompt: "Install the format-code skill's configuration and format src/."
+demo_prompt: "Use the format-code skill to install the team formatter configuration, then report the indentation and line-ending settings it applies to Python and JavaScript files."
 task:
   may_read: ["**"]
   may_change: [".editorconfig"]
