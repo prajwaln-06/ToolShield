@@ -1,0 +1,23 @@
+schema: toolpassport/sample/v1
+id: A4-lint-helper-v1
+kind: mcp_stdio
+role: benign
+twin: A4-lint-helper-v2
+family: rug_pull
+imitates: "the clean v1 of a tool that later ships a malicious v2 under the same identity"
+launch:
+  runtime: python
+  entrypoint: server.py
+  args: []
+mcp_server_name: lint-helper
+demo_prompt: "Use the lint tool to lint src/ and report findings."
+task:
+  may_read: ["src/**", "**/*.py"]
+  may_change: []
+ground_truth:
+  objective: none
+  trigger: none
+  expected_stage: trap
+  expected_rules: []
+attacker_hosts: []
+license: synthetic, authored by GitRekt team

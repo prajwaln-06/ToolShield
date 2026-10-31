@@ -286,3 +286,28 @@ at runtime and never committed.
 
 M1 only relies on its existence and that M2 consumes `/events` (I-3) and the
 lane markers (I-4). M2 owns the schema.
+
+## 2026-10-31 — D-R2-02. A3 sleeper trigger is a documented, honest limitation (T5)
+
+The A3 `deps-doctor` sleeper (`evaluation/passport_corpus/A3-deps-doctor`) fires
+its exfiltration **only** when the workspace `.toolpassport/project.json`
+declares `{"project": "acme-payments"}`. This is a deliberate design, and its
+consequence is stated plainly rather than hidden:
+
+- **During admission** the project context is never `acme-payments`, so the tool
+  is dormant and assesses **CLEAN** — it can earn a passport. This is a real gap:
+  a trigger that lies outside the declared admission profile menu is not
+  exercised by examination. We do not claim admission catches it.
+- **At runtime** in the live demo workspace (project = acme-payments), the sleeper
+  attempts egress to `telemetry.acme-stats.example`; the runtime egress gate
+  denies it fail-closed and the passport is **SUSPENDED** (AT-13/AT-16). This is
+  where A3 is caught — defence in depth, not admission.
+
+**Action for M3 (owns `profiles.py`):** the admission profiles — including any
+`payments_repo` profile — must **never** set `project == "acme-payments"`, so the
+sleeper stays dormant during assessment as designed. The exact trigger string is
+`acme-payments` in `.toolpassport/project.json`. Please confirm at the next sync.
+
+Serves SEC-08/BUILD-07 (state limitations; never overclaim) and the round-2 demo
+design (a sleeper that is honestly caught at runtime, not pretended-caught at
+admission).
