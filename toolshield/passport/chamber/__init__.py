@@ -16,8 +16,21 @@ from toolshield.passport import config
 from toolshield.passport.dockercli import Docker, DockerError
 
 
+def record_reviewed_image(image_id: str, manifest: dict, paths: config.PassportPaths | None = None) -> Path:
+    """Write the trusted chamber identity record used to launch by immutable ID."""
+    if not isinstance(image_id, str) or not image_id.startswith("sha256:") or len(image_id) != 71:
+        raise DockerError("Refusing to record a non-immutable chamber image identity")
+    paths = paths or config.PassportPaths()
+    record = paths.chamber_record
+    record.parent.mkdir(parents=True, exist_ok=True)
+    tmp = record.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"image_id": image_id, "manifest": manifest}, indent=2, sort_keys=True), encoding="utf-8")
+    tmp.replace(record)
+    return record
+
+
 def build_chamber(docker: Docker | None = None, *, tag: str = config.CHAMBER_IMAGE_TAG,
-                  manifest_path: Path | None = None) -> dict:
+                  manifest_path: Path | None = None, paths: config.PassportPaths | None = None) -> dict:
     docker = docker or Docker()
     if not docker.daemon_ok():
         raise DockerError("Docker daemon unavailable; cannot build chamber")
@@ -38,6 +51,7 @@ def build_chamber(docker: Docker | None = None, *, tag: str = config.CHAMBER_IMA
         "tool_versions": versions,
         "recorded_at": datetime.now(timezone.utc).isoformat(),
     }
+    manifest["trusted_record"] = str(record_reviewed_image(manifest["image_id"], dict(manifest), paths))
     if manifest_path is not None:
         manifest_path = Path(manifest_path)
         manifest_path.parent.mkdir(parents=True, exist_ok=True)

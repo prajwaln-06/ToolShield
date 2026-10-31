@@ -10,6 +10,11 @@ from pathlib import Path
 
 from toolshield.paths import ROOT
 
+# Collector backend actually shipped. The supervisor-based backend is BLOCKED
+# (see docs/PASSPORT_PROGRESS.md); this interim shell+strace backend is kept
+# unchanged and its capabilities are declared in passport/capabilities.py.
+COLLECTOR_BACKEND = "shell-strace-v1"
+
 # --- Pinned chamber base images (ENV-03). Resulting image IDs recorded in the
 # build manifest at chamber build time; these are the inputs, not the output. ---
 CHAMBER_PYTHON_DIGEST = "sha256:2d44738ebf4ce5f63b9d9ea871e9c7cfdc0426f7b0c97cac915fd88ded1d86bb"
@@ -54,12 +59,40 @@ def chamber_dir() -> Path:
     return Path(__file__).resolve().parent / "chamber"
 
 
+def default_home() -> Path:
+    """Operator state root *outside* the checkout by default (review finding 5).
+
+    Windows: %LOCALAPPDATA%/ToolPassport; elsewhere $XDG_STATE_HOME/toolpassport
+    or ~/.local/state/toolpassport. TOOLPASSPORT_HOME overrides.
+    """
+    raw = os.environ.get("TOOLPASSPORT_HOME", "").strip()
+    if raw:
+        return Path(raw).absolute()
+    if os.name == "nt" and os.environ.get("LOCALAPPDATA"):
+        return (Path(os.environ["LOCALAPPDATA"]) / "ToolPassport").absolute()
+    base = os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local" / "state")
+    return (Path(base) / "toolpassport").absolute()
+
+
+def _inside(child: Path, parent: Path) -> bool:
+    try:
+        child.resolve().relative_to(parent.resolve())
+        return True
+    except ValueError:
+        return False
+
+
+class TrustedRootError(ValueError):
+    pass
+
+
 @dataclass(frozen=True)
 class PassportPaths:
-    """Operator-owned roots outside untrusted workspaces. The registry/keys root
-    is deliberately separate from the exportable evidence root (DAT-06, §15)."""
+    """Operator-owned roots. The registry/keys roots are deliberately separate
+    from the exportable evidence root (DAT-06, §15) and must not resolve inside
+    the checkout or any configured untrusted workspace (PPT-09)."""
 
-    home: Path = field(default_factory=lambda: Path(os.environ.get("TOOLPASSPORT_HOME", ROOT / "runtime" / "passport")).absolute())
+    home: Path = field(default_factory=default_home)
 
     @property
     def runs(self) -> Path:
@@ -79,12 +112,33 @@ class PassportPaths:
     def inbox(self) -> Path:
         return Path(os.environ.get("TOOLPASSPORT_INBOX", self.home / "inbox")).absolute()
 
+    @property
+    def artifacts(self) -> Path:
+        # Sealed artifact store (frozen snapshots); never the inbox (INT-02).
+        return self.home / "artifacts"
+
+    @property
+    def chamber_record(self) -> Path:
+        # Reviewed chamber image identity recorded at build time (ENV-03).
+        return self.home / "chamber" / "image.json"
+
     def run_dir(self, run_id: str) -> Path:
         if not _RUN_ID.fullmatch(run_id):
             raise ValueError("Invalid passport run identifier")
         path = self.runs / run_id
         path.mkdir(parents=True, exist_ok=True)
         return path
+
+    def validate_protected(self, untrusted: list[Path] | tuple[Path, ...] = ()) -> None:
+        """Fail closed if a protected root (registry, keys) sits inside the
+        checkout, an untrusted workspace, the inbox or the run/evidence tree."""
+        hazards = [ROOT, self.inbox, self.runs, self.artifacts, *[Path(u) for u in untrusted]]
+        for name, root in (("registry", self.registry), ("keys", self.keys)):
+            for hazard in hazards:
+                if _inside(root, hazard) or _inside(hazard, root):
+                    raise TrustedRootError(f"Protected {name} root overlaps an untrusted or exported location: {hazard}")
+        if _inside(self.registry, self.keys) or _inside(self.keys, self.registry):
+            raise TrustedRootError("Registry and key roots must be separate")
 
 
 def safe_run_id(value: str) -> str:
