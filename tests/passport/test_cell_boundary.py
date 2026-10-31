@@ -161,7 +161,7 @@ def test_suspension_stops_a_running_cell(image_id, tmp_path):
     t.join(timeout=30)
     # Suspended passport is no longer usable (new work denied, RUN-19).
     with pytest.raises(registry.RegistryError):
-        reg.check_usable(body.passport_id, public_key_hex=info.public_key_hex)
+        reg.check_usable(body.passport_id, public_key_hex=info.public_key_hex, allow_fixture=True)
     # The incident is recorded and queryable.
     incidents_file = paths.registry / "incidents" / f"{body.passport_id}.jsonl"
     rows = [json.loads(l) for l in incidents_file.read_text("utf-8").splitlines() if l.strip()]

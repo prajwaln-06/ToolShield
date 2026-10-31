@@ -44,8 +44,8 @@ def configure(commands) -> None:
 
     key = sub.add_parser("key", help="Create (if absent) and show the operator Ed25519 signing key id")
 
-    approve = sub.add_parser("approve", help="Approve a draft by its full canonical SHA-256 and sign the passport (PPT-08)")
-    approve.add_argument("--draft", required=True, help="Path to the draft passport body JSON")
+    approve = sub.add_parser("approve", help="Approve a stored draft by its full canonical SHA-256 and sign it (PPT-08)")
+    approve.add_argument("--passport-id", required=True, help="Stored draft id (pp-...) in the trusted registry")
     approve.add_argument("--digest", required=True, help="The full sha256:... draft digest you reviewed")
 
     show = sub.add_parser("show", help="Show a passport document and its current registry status")
@@ -86,17 +86,23 @@ def _key(args) -> None:
 
 
 def _approve(args) -> None:
-    from toolshield.passport import canonical, registry
-    from toolshield.passport.models import PassportBody
+    """Only a stored draft can be approved; its assessment is re-checked here,
+    so a hand-written body or an incomplete assessment can never be signed into
+    a real admission through the CLI."""
+    from toolshield.passport import config, draft, registry
     from toolshield.passport.sign import Signer
-    body = PassportBody.model_validate(canonical.loads(Path(args.draft).read_bytes()))
-    signer = Signer()
+    paths = config.PassportPaths()
+    body, assessment, runs, backend = draft.load_draft(paths, args.passport_id)
+    decision = draft.admission_check(body, assessment, runs, backend)
+    if not decision.ok:
+        _print({"passport_id": body.passport_id, "approved": False, "reasons": decision.reasons})
+        raise SystemExit(6)
+    signer = Signer(paths)
     info = signer.ensure_key()
-    # approved_by is part of the signed body; it was fixed before the digest.
     signed = signer.sign(body, expected_draft_digest=args.digest)
-    rec = registry.Registry().register(signed, public_key_hex=info.public_key_hex)
-    _print({"passport_id": body.passport_id, "status": rec.status, "key_id": info.key_id,
-            "draft_digest": canonical.digest(body.model_dump(by_alias=True))})
+    rec = registry.Registry(paths).register(signed, public_key_hex=info.public_key_hex, admission=decision)
+    _print({"passport_id": body.passport_id, "status": rec.status, "admission_class": rec.admission_class,
+            "key_id": info.key_id, "draft_digest": decision.body_digest})
 
 
 def _show(args) -> None:

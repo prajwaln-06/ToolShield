@@ -105,14 +105,14 @@ def test_registry_lifecycle_and_expiry(tmp_path):
     signed = signer.sign(body, expected_draft_digest=signer.draft_digest(body))
     reg = registry.Registry(paths)
     rec = reg.register(signed, public_key_hex=info.public_key_hex)
-    assert rec.status == registry.ACTIVE and reg.check_usable(body.passport_id, public_key_hex=info.public_key_hex)
+    assert rec.status == registry.ACTIVE and reg.check_usable(body.passport_id, public_key_hex=info.public_key_hex, allow_fixture=True)
     # Cannot register the same immutable document twice.
     with pytest.raises(RegistryError):
         reg.register(signed, public_key_hex=info.public_key_hex)
     # Suspend -> not usable; no automatic restoration path exists.
     reg.suspend(body.passport_id, "incident")
     with pytest.raises(RegistryError):
-        reg.check_usable(body.passport_id, public_key_hex=info.public_key_hex)
+        reg.check_usable(body.passport_id, public_key_hex=info.public_key_hex, allow_fixture=True)
     assert not hasattr(reg, "activate") and not hasattr(reg, "restore")
     # Suspended -> Active is an illegal transition.
     with pytest.raises(RegistryError):
@@ -137,7 +137,7 @@ def test_expiry_denies_even_if_status_says_active(tmp_path):
     reg.register(signed, public_key_hex=info.public_key_hex)
     assert reg.read(body.passport_id).effective() == registry.EXPIRED
     with pytest.raises(RegistryError):
-        reg.check_usable(body.passport_id, public_key_hex=info.public_key_hex)
+        reg.check_usable(body.passport_id, public_key_hex=info.public_key_hex, allow_fixture=True)
 
 
 def test_concurrent_cas_only_one_winner(tmp_path):

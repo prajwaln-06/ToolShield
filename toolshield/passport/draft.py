@@ -60,3 +60,80 @@ def build_draft(*, assessment: Assessment, grants: DerivedGrants, envelope: Poli
 
 def draft_digest(body: PassportBody) -> str:
     return canonical.digest(body.model_dump(by_alias=True))
+
+
+# --- real admission vs synthetic fixtures -------------------------------------
+# A *real* admission is only possible through a stored draft whose assessment is
+# re-checked at approval time. Fixture/replay evidence can never produce a real
+# admission (SEC-10, BUILD-08). Hand-written bodies never reach the signer via
+# the CLI: the approve command loads the trusted stored draft, not a user file.
+
+REAL_EXECUTION_MODES = {"offline_execution", "live_model"}
+
+
+class AdmissionDecision:
+    """Proof object produced only by :func:`admission_check`. The registry
+    records a passport as ``real`` only when given one of these whose
+    ``body_digest`` matches the signed body."""
+
+    __slots__ = ("ok", "reasons", "body_digest")
+
+    def __init__(self, ok: bool, reasons: list[str], body_digest: str):
+        self.ok, self.reasons, self.body_digest = ok, reasons, body_digest
+
+
+def admission_check(body: PassportBody, assessment: Assessment, runs: list, collector_backend: str) -> AdmissionDecision:
+    from toolshield.passport import capabilities
+    reasons = []
+    if not assessment.eligible_for_draft or assessment.verdict != "CLEAN" or assessment.coverage != "COMPLETE":
+        reasons.append(f"assessment not admissible ({assessment.verdict}/{assessment.coverage})")
+    if canonical.digest(assessment.model_dump(by_alias=True)) != body.assessment_digest:
+        reasons.append("assessment digest does not match the draft")
+    if assessment.envelope_digest != body.envelope_digest:
+        reasons.append("envelope digest does not match the draft")
+    modes = set(assessment.execution_modes)
+    if not modes or not modes <= REAL_EXECUTION_MODES:
+        reasons.append(f"execution modes {sorted(modes)} are not real execution (fixture/replay cannot admit)")
+    if not runs:
+        reasons.append("no run records")
+    for r in runs:
+        if r.origin != "sealed":
+            reasons.append(f"run {r.run_id} is a {r.origin}, not a sealed artifact run")
+        if r.execution_mode not in REAL_EXECUTION_MODES:
+            reasons.append(f"run {r.run_id} execution mode {r.execution_mode} cannot admit")
+        if r.artifact_digest != body.subject.artifact_digest:
+            reasons.append(f"run {r.run_id} examined a different artifact")
+        if r.collector_backend != collector_backend:
+            reasons.append(f"run {r.run_id} used a different collector backend")
+    gaps = capabilities.completeness_gaps(collector_backend, [])
+    if gaps:
+        reasons.append("collector backend cannot produce complete evidence: " + ", ".join(gaps[:4]))
+    return AdmissionDecision(not reasons, reasons, draft_digest(body))
+
+
+def save_draft(paths, body: PassportBody, assessment: Assessment, runs: list, collector_backend: str):
+    """Store a draft in the protected registry root. Returns its directory."""
+    import json
+    root = paths.registry / "drafts" / body.passport_id
+    if root.exists():
+        raise DraftError("a draft with this passport id already exists")
+    root.mkdir(parents=True)
+    (root / "body.json").write_bytes(canonical.dumps(body.model_dump(by_alias=True)))
+    (root / "assessment.json").write_bytes(canonical.dumps(assessment.model_dump(by_alias=True)))
+    (root / "runs.json").write_text(json.dumps([r.model_dump() for r in runs], sort_keys=True), encoding="utf-8")
+    (root / "backend.txt").write_text(collector_backend, encoding="utf-8")
+    return root
+
+
+def load_draft(paths, passport_id: str):
+    import json
+    from toolshield.passport import config
+    from toolshield.passport.models import RunRecord
+    root = paths.registry / "drafts" / config.safe_run_id(passport_id)
+    if not root.is_dir():
+        raise DraftError("no stored draft with this passport id")
+    body = PassportBody.model_validate(canonical.loads((root / "body.json").read_bytes()))
+    assessment = Assessment.model_validate(canonical.loads((root / "assessment.json").read_bytes()))
+    runs = [RunRecord.model_validate(r) for r in json.loads((root / "runs.json").read_text("utf-8"))]
+    backend = (root / "backend.txt").read_text("utf-8").strip()
+    return body, assessment, runs, backend

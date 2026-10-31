@@ -174,12 +174,28 @@ class Projection:
                 report.add(PromotionItem(vpath, "deleted_held", "deletions are not promoted in P0"))
         return report
 
-    def promote(self, report: PromotionReport | None = None) -> PromotionReport:
+    def promote(self, report: PromotionReport | None = None, guard=None) -> PromotionReport:
         """Apply only ``promoted`` items, re-checking identity immediately before
-        each copy (RUN-03). Anything held never reaches the host (RUN-04)."""
+        each copy (RUN-03). Anything held never reaches the host (RUN-04).
+
+        ``guard(vpath)`` (e.g. ``PassportGuard.promotion_guard``) is called before
+        every item; if it raises, that item and every remaining item are held as
+        ``held_passport_status`` -- a suspended/revoked passport promotes nothing
+        further (RUN-19)."""
         report = report or self.plan_promotion()
+        blocked = None
         for item in report.items:
             if item.decision != "promoted":
+                continue
+            if blocked is None and guard is not None:
+                try:
+                    guard(item.vpath)
+                except Exception as exc:  # any guard failure is fail-closed
+                    blocked = str(exc)[:200] or type(exc).__name__
+            if blocked is not None:
+                item.decision, item.reason = "held_passport_status", blocked
+                report.promoted -= 1
+                report.held += 1
                 continue
             host = self._host_path(item.vpath)
             if _is_link(host):

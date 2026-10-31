@@ -88,6 +88,7 @@ class StatusRecord:
     updated_at: str
     reason: str = ""
     audit_head: str = ""
+    admission_class: str = "synthetic_fixture"  # real | synthetic_fixture
 
     def effective(self) -> str:
         if self.status in (ACTIVE, SUSPENDED) and _now() > _parse(self.expires_at):
@@ -127,21 +128,32 @@ class Registry:
             handle.write(json.dumps({"head": head, **event}, sort_keys=True, separators=(",", ":")) + "\n")
         return head
 
-    def register(self, passport: SignedPassport, *, public_key_hex: str) -> StatusRecord:
+    def register(self, passport: SignedPassport, *, public_key_hex: str, admission=None) -> StatusRecord:
         """Write the immutable document and an Active status (PPT-12). Verifies
-        the signature first; fails if the document already exists."""
+        the signature first; fails if the document already exists.
+
+        Without an ``AdmissionDecision`` from :func:`draft.admission_check` that
+        is ``ok`` and matches this exact body, the passport is recorded as a
+        ``synthetic_fixture``: usable only by callers that explicitly opt in to
+        fixtures, never by real tool admission (SEC-10, BUILD-08)."""
         pid = passport.body.passport_id
         verify(passport, public_key_hex=public_key_hex, trusted_key_id=passport.body.key_id)
+        admission_class = "synthetic_fixture"
+        if admission is not None:
+            body_digest = canonical.digest(passport.body.model_dump(by_alias=True))
+            if not getattr(admission, "ok", False) or getattr(admission, "body_digest", None) != body_digest:
+                raise RegistryError("admission decision is not ok or does not match this passport body")
+            admission_class = "real"
         with self._lock(pid):
             doc_path = self._doc_path(pid)
             if doc_path.exists():
                 raise RegistryError("passport document already exists; immutable documents are never rewritten")
             doc_path.write_bytes(canonical.dumps(passport.model_dump(by_alias=True)))
-            head = self._audit(pid, "", {"event": "register", "status": ACTIVE,
+            head = self._audit(pid, "", {"event": "register", "status": ACTIVE, "admission_class": admission_class,
                                          "body_digest": canonical.digest(passport.body.model_dump(by_alias=True))})
             record = StatusRecord(passport_id=pid, status=ACTIVE, version=1, issued_at=passport.body.issued_at,
                                   expires_at=passport.body.expires_at, updated_at=_now().isoformat(),
-                                  reason="registered", audit_head=head)
+                                  reason="registered", audit_head=head, admission_class=admission_class)
             self._write_status(record)
             return record
 
@@ -156,6 +168,15 @@ class Registry:
         if not path.is_file():
             raise RegistryError("unknown passport")
         return StatusRecord(**json.loads(path.read_text("utf-8")))
+
+    def list(self) -> list:
+        out = []
+        for p in sorted((self.root / "status").glob("*.status.json")):
+            try:
+                out.append(StatusRecord(**json.loads(p.read_text("utf-8"))))
+            except (OSError, ValueError, TypeError):
+                continue
+        return out
 
     def load_document(self, pid: str) -> SignedPassport:
         data = canonical.loads(self._doc_path(pid).read_bytes())
@@ -203,10 +224,13 @@ class Registry:
             handle.write(json.dumps(entry, sort_keys=True, separators=(",", ":"), default=str) + "\n")
         return canonical.digest(entry)
 
-    def check_usable(self, pid: str, *, public_key_hex: str) -> SignedPassport:
-        """Full pre-use check (PPT-13): signature, trusted key, schema, expiry
-        and registry status. Fails closed on any inconsistency."""
+    def check_usable(self, pid: str, *, public_key_hex: str, allow_fixture: bool = False) -> SignedPassport:
+        """Full pre-use check (PPT-13): signature, trusted key, schema, expiry,
+        registry status and admission class. Fails closed on any inconsistency.
+        Synthetic-fixture passports are refused unless ``allow_fixture``."""
         record = self.read(pid)
+        if record.admission_class != "real" and not allow_fixture:
+            raise RegistryError("passport is a synthetic fixture, not a real admission")
         passport = self.load_document(pid)
         verify(passport, public_key_hex=public_key_hex, trusted_key_id=passport.body.key_id)
         if canonical.digest(self.load_document(pid).body.model_dump(by_alias=True)) != \
