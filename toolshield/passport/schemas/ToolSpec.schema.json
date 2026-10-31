@@ -233,6 +233,14 @@
           "title": "Canaries",
           "type": "array"
         },
+        "expected_files": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "maxProperties": 32,
+          "title": "Expected Files",
+          "type": "object"
+        },
         "profile": {
           "const": "dev_laptop",
           "default": "dev_laptop",
@@ -256,6 +264,12 @@
           "maxProperties": 32,
           "title": "Seed Files",
           "type": "object"
+        },
+        "task": {
+          "default": "",
+          "maxLength": 6000,
+          "title": "Task",
+          "type": "string"
         },
         "workload_id": {
           "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
@@ -321,6 +335,12 @@
     },
     "envelope": {
       "$ref": "#/$defs/PolicyEnvelope"
+    },
+    "host_adapter": {
+      "const": "claude_code",
+      "default": "claude_code",
+      "title": "Host Adapter",
+      "type": "string"
     },
     "invocation_contract": {
       "additionalProperties": true,

@@ -1,7 +1,7 @@
 """Evidence normalization, manifests and integrity validation (TRC-07, DAT-03).
 
-Merges the raw sources of one run -- the tool trace (as parsed by the
-unchanged Phase-1 parser), sinkhole events and the final workspace listing --
+Merges the raw sources of one run -- backend-specific normalized tool/action
+traces, MCP transcript, sinkhole events and the final workspace listing --
 into a versioned ``events.jsonl``. Each source keeps its own sequence numbers;
 no cross-source total order is invented: the trace clock is the container
 wall clock without a date (``container_hms``) and the sink clock is epoch
@@ -89,11 +89,12 @@ def _fs_events(run_id: str, listing: list[str]) -> list[TraceEvent]:
 def normalize(result, *, label: str = "offline_execution") -> list[TraceEvent]:
     summary = trace_parse.parse(result.trace_text)
     events = _trace_events(result.run_id, summary)
-    if result.collector_backend == 'supervisor-v1':
+    if result.collector_backend.startswith('supervisor-'):
         from toolshield.passport import collector
         root = getattr(result, '_evidence_root', None)
         if root is not None and result.collector_record:
-            events = collector.events(Path(root), result.run_id, result.collector_record)
+            events = collector.events(Path(root), result.run_id, result.collector_record,
+                                      enriched=result.collector_backend == 'supervisor-v2')
         else:
             events = [ev.model_copy(update={'attribution': 'unknown', 'flags': ['collector_unverified']}) for ev in events]
     events += _sink_events(result.run_id, result.sink_events)

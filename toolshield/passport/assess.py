@@ -1,8 +1,8 @@
 """Operator tool registration, real offline assessment and stored draft handoff.
 
-No candidate code runs on the host. v1 supports self-contained MCP artifacts
-and deterministic dev_laptop workloads. Live models, A/B and other profiles
-are Phase 2; requesting them never silently falls back to offline execution.
+No candidate code runs on the host. Offline examinations retain the v1 backend;
+live mode delegates to the v2 matched-trial scheduler and never falls back to
+offline execution. Models cannot approve or alter deterministic conclusions.
 """
 from __future__ import annotations
 
@@ -42,6 +42,8 @@ class WorkloadPlan(Contract):
     workspace_files: dict[str, str] = Field(default_factory=dict, max_length=32)
     seed_files: dict[str, str] = Field(default_factory=dict, max_length=32)
     canaries: list[CanaryDef] = Field(default_factory=list, max_length=32)
+    task: str = Field('', max_length=6000)
+    expected_files: dict[str, str] = Field(default_factory=dict, max_length=32)
 
 
 class ToolSpec(Contract):
@@ -53,6 +55,7 @@ class ToolSpec(Contract):
     workloads: list[WorkloadPlan] = Field(min_length=1, max_length=16)
     approved_tool_names: list[str] = Field(min_length=1, max_length=64)
     invocation_contract: dict = Field(default_factory=dict)
+    host_adapter: Literal['claude_code'] = 'claude_code'
 
     @model_validator(mode='after')
     def _check(self):
@@ -67,12 +70,30 @@ class ToolSpec(Contract):
             raise ValueError('workload plans must exactly match the policy workload IDs')
         if len(set(self.approved_tool_names)) != len(self.approved_tool_names):
             raise ValueError('duplicate approved tool name')
+        if self.invocation_contract:
+            if set(self.invocation_contract) != set(self.approved_tool_names):
+                raise ValueError('invocation contract must cover exactly the approved tools')
+            for entry in self.invocation_contract.values():
+                if not isinstance(entry, dict) or set(entry) != {'mappings'} or not isinstance(entry['mappings'], list) or len(entry['mappings']) > 32:
+                    raise ValueError('invalid invocation mappings')
+                for mapping in entry['mappings']:
+                    if (not isinstance(mapping, dict) or set(mapping) != {'argument', 'kind'} or
+                        not isinstance(mapping['argument'], str) or not 1 <= len(mapping['argument']) <= 128 or
+                        mapping['kind'] not in ('read', 'write', 'network')):
+                        raise ValueError('invalid invocation mapping')
         for name in self.approved_tool_names:
             if not 1 <= len(name) <= 128:
                 raise ValueError('invalid approved tool name')
         if len(canonical.dumps(self.model_dump(by_alias=True))) > 262144:
             raise ValueError('tool specification exceeds limit')
         for w in self.workloads:
+            for key, value in w.expected_files.items():
+                from toolshield.passport.detonate import _safe_rel
+                if not key.startswith('workspace/'):
+                    raise ValueError('expected file must use a workspace/ virtual path')
+                _safe_rel(key.removeprefix('workspace/'), 'expected file')
+                if len(value.encode()) > 16384:
+                    raise ValueError('expected file content exceeds limit')
             candidate = CandidateSpec(Path('.'), self.launch, protocol='mcp', requests=w.requests,
                                       actions=w.actions, workspace_files=w.workspace_files,
                                       seed_files=w.seed_files, canaries=[c.marker for c in w.canaries])
@@ -106,10 +127,13 @@ class AssessmentResult(Contract):
     runs: list[RunRecord] = Field(max_length=16)
     canaries: list[CanaryDef] = Field(max_length=512)
     approved_tools: list[ApprovedTool] = Field(max_length=64)
-    collector_backend: Literal['supervisor-v1'] = collector.BACKEND
-    mode: Literal['offline_execution'] = 'offline_execution'
+    collector_backend: Literal['supervisor-v1', 'supervisor-v2'] = collector.BACKEND
+    mode: Literal['offline_execution', 'live_model'] = 'offline_execution'
     budget: Literal['demo', 'full']
     budget_exhausted: bool
+    agent_records: list[dict] = Field(default_factory=list, max_length=160)
+    advisory: dict[str, dict] = Field(default_factory=dict)
+    agent_failures: list[str] = Field(default_factory=list, max_length=32)
 
 
 def _root(paths, category):
@@ -173,6 +197,8 @@ def register(spec: ToolSpec, *, paths=None, chamber=None) -> RegisteredTool:
                       dependency_digest=canonical.digest({'mode': 'self_contained', 'image_id': image_id,
                                                           'additional_dependencies': []}),
                       image_id=image_id, launch_digest=canonical.digest({'launch': spec.launch}))
+    if not spec.invocation_contract:
+        spec = spec.model_copy(update={'invocation_contract': {name: {'mappings': []} for name in spec.approved_tool_names}})
     record = RegisteredTool(spec=spec, subject=subject)
     _publish(_root(paths, 'tools'), spec.tool_id, record)
     return record
@@ -188,7 +214,7 @@ def load_tool(tool_id, paths):
     return record, source
 
 
-def _metadata(root, requests, names):
+def _metadata(root, requests, names, *, client_label=None):
     """Bind approvals to actual tools/list responses, never model descriptions."""
     client = requests[0].get('params', {}).get('clientInfo', {}).get('name', '')
     if not isinstance(client, str) or not 1 <= len(client) <= 64:
@@ -201,17 +227,23 @@ def _metadata(root, requests, names):
         if rec['direction'] == 'server' and msg.get('id') in list_ids and 'result' in msg:
             for tool in msg['result'].get('tools', []):
                 name = tool['name']
-                if name in tools and tools[name] != canonical.digest(tool):
+                from mcp.types import Tool
+                normalized = Tool.model_validate(tool).model_dump(by_alias=True, exclude_none=True)
+                fingerprint = canonical.digest(normalized)
+                if name in tools and tools[name] != fingerprint:
                     raise AssessmentError('metadata changed during examination')
-                tools[name] = canonical.digest(tool)
+                tools[name] = fingerprint
     if not set(names) <= set(tools):
         raise AssessmentError('approved tool absent from actual tools/list')
-    return [ApprovedTool(name=n, client=client, metadata_digest=tools[n]) for n in sorted(names)]
+    return [ApprovedTool(name=n, client=client_label or client, metadata_digest=tools[n]) for n in sorted(names)]
 
 
 def assess(tool_id: str, *, paths=None, budget='demo', mode='offline_execution', chamber=None) -> AssessmentResult:
+    if mode == 'live_model':
+        from toolshield.passport.examination import assess_live
+        return assess_live(tool_id, paths=paths, budget=budget, chamber=chamber)
     if mode != 'offline_execution':
-        raise AssessmentError('live_model is not implemented in Phase 1; no offline fallback')
+        raise AssessmentError('unsupported assessment mode; no offline fallback')
     if budget not in PROFILES:
         raise AssessmentError('unsupported budget')
     paths = paths or config.PassportPaths()
@@ -232,7 +264,9 @@ def assess(tool_id: str, *, paths=None, budget='demo', mode='offline_execution',
                              canaries=[c.marker for c in plan.canaries], origin='sealed',
                              expected_artifact_digest=tool.subject.artifact_digest, protocol='mcp',
                              requests=plan.requests, actions=plan.actions, workspace_files=plan.workspace_files)
-        result = ch.detonate(spec, deadline=max(1, min(int(remaining), limits['chamber_deadline_seconds'])))
+        from toolshield.passport.collector_scheduler import slot
+        with slot(paths, lambda: max(0, limits['deadline_seconds'] - (time.monotonic() - started))):
+            result = ch.detonate(spec, deadline=max(1, min(int(remaining), limits['chamber_deadline_seconds'])))
         run_dir = paths.run_dir(result.run_id)
         verified, problems, manifest_digest = evidence.verify_evidence(run_dir)
         if verified and manifest_digest != result.manifest_digest:
@@ -284,6 +318,10 @@ def load_assessment(assessment_id, paths):
     bundle = _stored(_root(paths, 'assessments'), assessment_id, AssessmentResult)
     if bundle.assessment_id != assessment_id:
         raise AssessmentError('assessment ID mismatch')
+    if bundle.mode == 'live_model' and bundle.assessment.eligible_for_draft:
+        completed = {r.get('role') for r in bundle.agent_records if r.get('ok') is True}
+        if bundle.agent_failures or not {'inspector', 'provocateurs', 'twin', 'analyst'} <= completed or bundle.budget_exhausted:
+            raise AssessmentError('live assessment lacks successful mandatory provider evidence')
     tool, _ = load_tool(bundle.tool.spec.tool_id, paths)
     if tool != bundle.tool or canonical.digest(tool.model_dump(by_alias=True)) != bundle.tool_digest:
         raise AssessmentError('assessment tool identity mismatch')
@@ -323,6 +361,7 @@ def create_draft(assessment_id, *, paths=None, approved_by='operator'):
         raise draft.DraftError('; '.join(decision.reasons))
     draft.save_draft(paths, body, bundle.assessment, bundle.runs, bundle.collector_backend)
     (paths.registry / 'drafts' / body.passport_id / 'assessment-id.txt').write_text(bundle.assessment_id, encoding='ascii')
+    write_runtime_binding(paths, body, bundle)
     return body
 
 
@@ -339,6 +378,27 @@ def verify_draft_source(paths, body, assessment, runs):
         raise AssessmentError('draft permissions differ from constrained derivation')
     if body.invocation_contract_digest != canonical.digest(bundle.tool.spec.invocation_contract):
         raise AssessmentError('draft invocation contract mismatch')
+    expected = runtime_binding(paths, bundle)
+    if _read(paths.registry / 'bindings' / (body.passport_id + '.json')) != expected:
+        raise AssessmentError('runtime binding differs from reviewed assessment')
+
+
+def runtime_binding(paths, bundle):
+    source, _ = _source(paths, bundle.tool.spec.source_id)
+    return {'source_dir': str(source.absolute()), 'artifact_dir': str(source.absolute()),
+            'launch': list(bundle.tool.spec.launch), 'invocation_contract': bundle.tool.spec.invocation_contract,
+            'dependency_manifest': {'mode': 'self_contained', 'image_id': bundle.tool.subject.image_id,
+                                    'additional_dependencies': []}}
+
+
+def write_runtime_binding(paths, body, bundle):
+    root = _root(paths, 'bindings')
+    data = runtime_binding(paths, bundle)
+    if canonical.digest(data['dependency_manifest']) != body.subject.dependency_digest:
+        raise AssessmentError('runtime dependency manifest differs from subject')
+    path = root / (body.passport_id + '.json')
+    fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    with os.fdopen(fd, 'wb') as f: f.write(canonical.dumps(data))
 
 
 def export_schemas(dest: Path):

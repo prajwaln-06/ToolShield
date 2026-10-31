@@ -1,8 +1,8 @@
 """`toolshield passport ...` operator commands (CLI-01, partial for P0 Phase 1).
 
-Includes chamber/intake, X-ray, registration, offline assessment and stored
-draft/approval lifecycle. Gateway, live models, scoreboard and replay remain
-separate work. Secret values never appear in generated commands (CLI-02).
+Includes chamber/intake, X-ray, registration, offline/live assessment and stored
+draft/approval lifecycle. Gateway, scoreboard and replay remain separate work.
+Secret values never appear in generated commands (CLI-02).
 """
 from __future__ import annotations
 
@@ -140,7 +140,7 @@ def _approve(args) -> None:
     from toolshield.passport.sign import Signer
     paths = config.PassportPaths()
     body, assessment, runs, backend = draft.load_draft(paths, args.passport_id)
-    if backend == 'supervisor-v1':
+    if backend.startswith('supervisor-'):
         from toolshield.passport import assess
         try:
             assess.verify_draft_source(paths, body, assessment, runs)

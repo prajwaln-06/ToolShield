@@ -63,7 +63,8 @@ def _tool_versions(docker: Docker, tag: str) -> dict:
     """Pin the chamber's actual interpreter/tool versions (ENV-02/03)."""
     probe = ("python --version 2>&1; node --version 2>&1; "
              "strace --version 2>&1 | head -1; setpriv --version 2>&1; "
-             "iptables --version 2>&1; tini --version 2>&1")
+             "iptables --version 2>&1; tini --version 2>&1; "
+             "python -c \"import importlib.metadata; print('mcp ' + importlib.metadata.version('mcp'))\" 2>&1")
     res = docker.run(["run", "--rm", "--entrypoint", "sh", tag, "-c", probe], timeout=60)
     versions = {}
     for line in res.stdout.splitlines():
@@ -81,4 +82,6 @@ def _tool_versions(docker: Docker, tag: str) -> dict:
             versions["iptables"] = line
         elif "tini" in low:
             versions["tini"] = line
+        elif low.startswith('mcp '):
+            versions['mcp'] = line
     return versions

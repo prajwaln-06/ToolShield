@@ -1,0 +1,3 @@
+# Trusted runtime SDK; candidate-specific installation remains unsupported.
+dnslib==0.9.26
+mcp==1.30.0

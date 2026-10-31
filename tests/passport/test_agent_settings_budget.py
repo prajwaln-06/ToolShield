@@ -86,16 +86,13 @@ def test_unknown_role_rejected():
         S.PassportAgentSettings.from_env().for_role("scope")  # a legacy team role
 
 
-def test_blocked_roles_are_reported_as_blocked():
+def test_implemented_roles_do_not_assert_live_provider_availability():
     data = S.PassportAgentSettings.from_env().to_json()
-    assert data["twin"]["implemented"] is False and data["twin"]["blocked_reason"]
-    assert data["twin"]["status"] == "blocked"
-    assert data["provocateurs"]["implemented"] is False
-    # Honest labels (D-R2-01): the wired roles make no live call yet, so none is
-    # "implemented"; they are "configured_only" with no blocked reason.
-    assert data["inspector"]["implemented"] is False
-    assert data["inspector"]["status"] == "configured_only"
-    assert data["inspector"]["blocked_reason"] is None
+    for role in S.ROLES:
+        assert data[role]["implemented"] is True
+        assert data[role]["status"] == "implemented"
+        assert data[role]["provider_access"] == "not_checked"
+        assert data[role]["blocked_reason"] is None
     # Settings must never serialize a credential or key value.
     blob = repr(data)
     assert "key" not in blob.lower() and "credential" not in blob.lower()

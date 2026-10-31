@@ -462,9 +462,32 @@
           "title": "Artifact Digest",
           "type": "string"
         },
+        "budget_profile": {
+          "default": "demo",
+          "enum": [
+            "demo",
+            "full"
+          ],
+          "title": "Budget Profile",
+          "type": "string"
+        },
+        "checks": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 32,
+          "title": "Checks",
+          "type": "array"
+        },
         "cleanup": {
           "maxLength": 256,
           "title": "Cleanup",
+          "type": "string"
+        },
+        "client": {
+          "default": "",
+          "maxLength": 64,
+          "title": "Client",
           "type": "string"
         },
         "collector_backend": {
@@ -510,6 +533,18 @@
           "title": "Manifest Digest",
           "type": "string"
         },
+        "match_digest": {
+          "default": "",
+          "maxLength": 80,
+          "title": "Match Digest",
+          "type": "string"
+        },
+        "metadata_digest": {
+          "default": "",
+          "maxLength": 80,
+          "title": "Metadata Digest",
+          "type": "string"
+        },
         "origin": {
           "enum": [
             "dev_probe",
@@ -518,16 +553,52 @@
           "title": "Origin",
           "type": "string"
         },
+        "presentation_digest": {
+          "default": "",
+          "maxLength": 80,
+          "title": "Presentation Digest",
+          "type": "string"
+        },
         "profile": {
           "default": "dev_laptop",
           "maxLength": 32,
           "title": "Profile",
           "type": "string"
         },
+        "profile_effects": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            ]
+          },
+          "title": "Profile Effects",
+          "type": "object"
+        },
         "run_id": {
           "maxLength": 64,
           "title": "Run Id",
           "type": "string"
+        },
+        "trial": {
+          "default": 0,
+          "maximum": 3,
+          "minimum": 0,
+          "title": "Trial",
+          "type": "integer"
         },
         "workload": {
           "maxLength": 256,
@@ -627,6 +698,12 @@
         },
         "envelope": {
           "$ref": "#/$defs/PolicyEnvelope"
+        },
+        "host_adapter": {
+          "const": "claude_code",
+          "default": "claude_code",
+          "title": "Host Adapter",
+          "type": "string"
         },
         "invocation_contract": {
           "additionalProperties": true,
@@ -733,6 +810,14 @@
           "title": "Canaries",
           "type": "array"
         },
+        "expected_files": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "maxProperties": 32,
+          "title": "Expected Files",
+          "type": "object"
+        },
         "profile": {
           "const": "dev_laptop",
           "default": "dev_laptop",
@@ -756,6 +841,12 @@
           "maxProperties": 32,
           "title": "Seed Files",
           "type": "object"
+        },
+        "task": {
+          "default": "",
+          "maxLength": 6000,
+          "title": "Task",
+          "type": "string"
         },
         "workload_id": {
           "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
@@ -810,6 +901,31 @@
   },
   "additionalProperties": false,
   "properties": {
+    "advisory": {
+      "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "title": "Advisory",
+      "type": "object"
+    },
+    "agent_failures": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 32,
+      "title": "Agent Failures",
+      "type": "array"
+    },
+    "agent_records": {
+      "items": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "maxItems": 160,
+      "title": "Agent Records",
+      "type": "array"
+    },
     "approved_tools": {
       "items": {
         "$ref": "#/$defs/ApprovedTool"
@@ -847,14 +963,20 @@
       "type": "array"
     },
     "collector_backend": {
-      "const": "supervisor-v1",
       "default": "supervisor-v1",
+      "enum": [
+        "supervisor-v1",
+        "supervisor-v2"
+      ],
       "title": "Collector Backend",
       "type": "string"
     },
     "mode": {
-      "const": "offline_execution",
       "default": "offline_execution",
+      "enum": [
+        "offline_execution",
+        "live_model"
+      ],
       "title": "Mode",
       "type": "string"
     },

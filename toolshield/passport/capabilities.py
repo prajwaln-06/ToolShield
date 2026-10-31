@@ -81,6 +81,17 @@ BACKENDS['supervisor-v1'].update({
     'network_connect': (LIMITED, 'IPv4 connect decoded; arbitrary IPv6 sockaddr forms not normalized'),
 })
 
+BACKENDS['supervisor-v2'] = dict(BACKENDS['supervisor-v1'])
+BACKENDS['supervisor-v2'].update({
+    'file_open_paths': (SUPPORTED, 'kernel FD paths and cwd/dirfd requests; unresolved paths fail per-run validation'),
+    'path_probe': (SUPPORTED, 'stat/access/readlink family normalized from %file traces'),
+    'file_write_paths': (SUPPORTED, 'FD writes and mutation destinations; unsupported shared mapping makes run incomplete'),
+    'network_connect': (SUPPORTED, 'IPv4/IPv6 sockaddr destinations and return codes normalized'),
+    'process_ancestry': (SUPPORTED, 'clone/fork parent mapping and exit census checked per run'),
+    'mcp_tools_list_per_client': (SUPPORTED, 'actual tools/list captured for operator-reviewed base and alternate client'),
+    'clock_manipulation': (LIMITED, 'libfaketime affects probed userland clocks; raw kernel clocks are not virtualized'),
+})
+
 # TRC-01: rule -> capabilities. ``all`` must all be available; ``any`` needs one.
 RULE_REQUIREMENTS: dict[str, dict[str, list[str]]] = {
     "V-CANARY-ACCESS": {"all": ["file_open_paths", "trusted_setup_separation"], "any": []},

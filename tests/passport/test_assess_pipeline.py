@@ -113,7 +113,9 @@ def test_real_cli_register_assess_and_draft_refusal(chamber, tmp_path):
 
 
 def test_live_mode_never_silently_falls_back(tmp_path):
-    with pytest.raises(assess.AssessmentError, match='no offline fallback'):
+    # Missing registration is checked before constructing a provider client;
+    # live mode is implemented and never redirects to the offline backend.
+    with pytest.raises(assess.AssessmentError, match='record missing'):
         assess.assess('missing', paths=config.PassportPaths(home=tmp_path / 'home'), mode='live_model')
 
 

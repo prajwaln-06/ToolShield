@@ -17,9 +17,32 @@
       "title": "Artifact Digest",
       "type": "string"
     },
+    "budget_profile": {
+      "default": "demo",
+      "enum": [
+        "demo",
+        "full"
+      ],
+      "title": "Budget Profile",
+      "type": "string"
+    },
+    "checks": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 32,
+      "title": "Checks",
+      "type": "array"
+    },
     "cleanup": {
       "maxLength": 256,
       "title": "Cleanup",
+      "type": "string"
+    },
+    "client": {
+      "default": "",
+      "maxLength": 64,
+      "title": "Client",
       "type": "string"
     },
     "collector_backend": {
@@ -65,6 +88,18 @@
       "title": "Manifest Digest",
       "type": "string"
     },
+    "match_digest": {
+      "default": "",
+      "maxLength": 80,
+      "title": "Match Digest",
+      "type": "string"
+    },
+    "metadata_digest": {
+      "default": "",
+      "maxLength": 80,
+      "title": "Metadata Digest",
+      "type": "string"
+    },
     "origin": {
       "enum": [
         "dev_probe",
@@ -73,16 +108,52 @@
       "title": "Origin",
       "type": "string"
     },
+    "presentation_digest": {
+      "default": "",
+      "maxLength": 80,
+      "title": "Presentation Digest",
+      "type": "string"
+    },
     "profile": {
       "default": "dev_laptop",
       "maxLength": 32,
       "title": "Profile",
       "type": "string"
     },
+    "profile_effects": {
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "integer"
+          },
+          {
+            "type": "boolean"
+          },
+          {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        ]
+      },
+      "title": "Profile Effects",
+      "type": "object"
+    },
     "run_id": {
       "maxLength": 64,
       "title": "Run Id",
       "type": "string"
+    },
+    "trial": {
+      "default": 0,
+      "maximum": 3,
+      "minimum": 0,
+      "title": "Trial",
+      "type": "integer"
     },
     "workload": {
       "maxLength": 256,

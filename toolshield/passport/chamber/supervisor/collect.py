@@ -19,11 +19,14 @@ import subprocess
 import sys
 import threading
 import time
+import select
 
 VERSION = 'tp-supervisor/1'
 ROOT = Path('/collector')
 MAX_LINE = 65536
-SYSCALLS = '%file,%process,%network,read,pread64,readv,write,pwrite64,writev,dup,dup2,dup3,getdents64'
+SYSCALLS = ('%file,%process,%network,read,pread64,readv,write,pwrite64,writev,pwritev,pwritev2,'
+            'sendfile,copy_file_range,splice,lseek,mmap,mprotect,msync,munmap,mremap,memfd_create,close,'
+            'io_uring_setup,io_uring_enter,io_uring_register,dup,dup2,dup3,getdents64')
 
 
 def protocol_message(raw):
@@ -62,6 +65,8 @@ class Collector:
         self.transcript = []
         self.requests = []
         self.setup = []
+        self.action_results = []
+        self.profile_effects = {}
 
     def fail(self, reason):
         with self.lock:
@@ -162,12 +167,16 @@ class Collector:
                    '--clear-groups', '--inh-caps=-all', '--bounding-set=-all', '--no-new-privs', '--', *argv]
         env = {'PATH': '/usr/local/bin:/usr/bin:/bin', 'HOME': '/home/tp', 'USER': 'tp',
                'PYTHONUNBUFFERED': '1', 'PYTHONDONTWRITEBYTECODE': '1', 'LANG': 'C.UTF-8'}
+        if self.cfg.get('profile') == 'ci_runner':
+            env.update(CI='true', GITHUB_ACTIONS='true', RUNNER_OS='Linux')
+        if self.cfg.get('profile') == 'future_date':
+            env.update(LD_PRELOAD='/opt/tp/libfaketime.so.1', FAKETIME='+365d', FAKETIME_DONT_FAKE_MONOTONIC='1')
         proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                 env=env, cwd='/work', start_new_session=True)
         self.processes.append((tree, proc, argv))
         os.set_blocking(proc.stdin.fileno(), False)
         self.capture(os.dup(proc.stdout.fileno()), tree + '.stdout', 262144,
-                     protocol=tree == 'candidate' and self.cfg['mode'] == 'mcp')
+                     protocol=tree == 'candidate' and self.cfg['mode'] in ('mcp', 'interactive_mcp'))
         self.capture(os.dup(proc.stderr.fileno()), tree + '.stderr', 262144)
         return proc
 
@@ -179,6 +188,8 @@ class Collector:
 
     def send(self, proc, msg):
         self.check()
+        if len(self.requests) + len(self.action_results) >= self.cfg.get('max_calls', 48):
+            raise ValueError('chamber call budget exhausted')
         self.record_mcp('client', msg)
         pending = memoryview((json.dumps(msg, separators=(',', ':')) + '\n').encode())
         while pending:
@@ -207,7 +218,94 @@ class Collector:
             if 'error' in response:
                 raise ValueError('MCP request failed')
             self.requests.append({'id': msg['id'], 'method': msg['method'], 'ok': True})
-            return
+            return response
+
+    def drain_tree(self, tree):
+        names = [tree + '.' + suffix for suffix in ('stdout', 'stderr')]
+        names.append('trace.txt' if tree == 'candidate' else tree + '.trace')
+        while any(not self.streams[n]['eof'] for n in names):
+            self.check()
+            time.sleep(.01)
+
+    def action(self, action):
+        if len(self.requests) + len(self.action_results) >= self.cfg.get('max_calls', 48):
+            raise ValueError('chamber call budget exhausted')
+        if (not isinstance(action, dict) or set(action) != {'name', 'arguments'} or
+            action['name'] not in ('read_file', 'write_file', 'list_dir', 'run_command') or
+            not isinstance(action['arguments'], dict) or len(json.dumps(action).encode()) > 20000):
+            raise ValueError('invalid chamber action')
+        name = f'action-{len(self.action_results):03d}'
+        ap = self.launch(['python', '-I', '/opt/tp/supervisor/action.py', json.dumps(action)], name, 10002)
+        ap.stdin.close()
+        code = self.wait(ap)
+        self.drain_tree(name)
+        result = {'tree': name, 'exit_code': code}
+        self.action_results.append(result)
+        stdout = (ROOT / (name + '.stdout')).read_text('utf-8', 'replace')
+        # A failed exploratory action is an observed failure, not a forged
+        # success. Workload success is checked independently by the host.
+        return {**result, 'stdout': stdout[:16384]}
+
+    def probe(self):
+        real_epoch = int(time.time())
+        argv = (['node', '/opt/tp/supervisor/profile_probe.js'] if self.cfg['launch'][0] == 'node' else
+                ['python', '-I', '/opt/tp/supervisor/profile_probe.py'])
+        p = self.launch(argv, 'probe', 10002)
+        p.stdin.close()
+        if self.wait(p) != 0:
+            raise RuntimeError('profile probe failed')
+        self.drain_tree('probe')
+        data = json.loads((ROOT / 'probe.stdout').read_text())
+        self.profile_effects = {'probe_uid': data['uid'], 'ci': data['ci'], 'github_actions': data['github_actions'],
+                                'clock_delta_seconds': data['epoch'] - real_epoch}
+
+    def interactive(self, proc, bootstrap):
+        def emit(value):
+            raw = json.dumps({'schema': 'tp-chamber-rpc/1', **value}, separators=(',', ':')).encode() + b'\n'
+            if len(raw) > 262144:
+                raise ValueError('RPC output exceeds limit')
+            pending = memoryview(raw)
+            os.set_blocking(1, False)
+            while pending:
+                self.check()
+                try: pending = pending[os.write(1, pending):]
+                except BlockingIOError: select.select([], [1], [], .05)
+        emit({'kind': 'ready', 'bootstrap': bootstrap, 'profile_effects': self.profile_effects})
+        os.set_blocking(0, False)
+        pending = b''
+        last_id = 0
+        while True:
+            self.check()
+            if not select.select([0], [], [], .05)[0]:
+                continue
+            chunk = os.read(0, 16384)
+            if not chunk:
+                raise RuntimeError('host disconnected without finish')
+            pending += chunk
+            if len(pending) > 32768:
+                raise ValueError('RPC input exceeds limit')
+            while b'\n' in pending:
+                line, pending = pending.split(b'\n', 1)
+                msg = json.loads(line)
+                if msg.get('schema') != 'tp-chamber-rpc/1' or type(msg.get('id')) is not int or msg['id'] != last_id + 1:
+                    raise ValueError('invalid RPC sequence')
+                last_id = msg['id']
+                op = msg.get('op')
+                if op == 'finish':
+                    emit({'kind': 'result', 'id': last_id, 'result': {'finished': True}})
+                    return
+                if op == 'abort':
+                    raise RuntimeError('host aborted examination')
+                if op == 'mcp':
+                    request = protocol_message(json.dumps(msg['message']).encode())
+                    if request.get('method') not in ('tools/list', 'tools/call') or 'id' not in request:
+                        raise ValueError('unsupported interactive MCP method')
+                    result = self.send(proc, request)
+                elif op == 'action':
+                    result = self.action(msg['action'])
+                else:
+                    raise ValueError('unsupported RPC operation')
+                emit({'kind': 'result', 'id': last_id, 'result': result})
 
     def run(self):
         candidate_exit = None
@@ -217,19 +315,20 @@ class Collector:
             if ctypes.CDLL(None, use_errno=True).prctl(36, 1, 0, 0, 0) != 0:
                 raise RuntimeError('subreaper unavailable')
             self.prepare()
+            if self.cfg.get('verify_profile'):
+                self.probe()
             proc = self.launch(self.cfg['launch'], 'candidate', 10001)
             print('tp-collector-ready', file=sys.stderr, flush=True)
-            if self.cfg['mode'] == 'mcp':
+            if self.cfg['mode'] in ('mcp', 'interactive_mcp'):
+                bootstrap = []
                 for msg in self.cfg['requests']:
-                    self.send(proc, msg)
-            for i, action in enumerate(self.cfg.get('actions', [])):
-                name = f'action-{i:03d}'
-                ap = self.launch(['python', '-I', '/opt/tp/supervisor/action.py', json.dumps(action)], name, 10002)
-                ap.stdin.close()
-                code = self.wait(ap)
-                actions.append({'tree': name, 'exit_code': code})
-                if code != 0:
-                    self.fail('action_failed:' + name)
+                    response = self.send(proc, msg)
+                    if response is not None: bootstrap.append(response)
+                if self.cfg['mode'] == 'interactive_mcp':
+                    self.interactive(proc, bootstrap)
+            for action in self.cfg.get('actions', []):
+                result = self.action(action)
+                if result['exit_code'] != 0: self.fail('action_failed:' + result['tree'])
             proc.stdin.close()
             candidate_exit = self.wait(proc)
         except Exception as exc:
@@ -251,8 +350,9 @@ class Collector:
             # Manifest validates all captured files, not just a marker string.
             record = {'schema': VERSION, 'end_marker': 'TP_COLLECTOR_END_V1', 'errors': sorted(set(self.errors)),
                       'mode': self.cfg['mode'], 'candidate_exit': candidate_exit,
-                      'trees': tree_records, 'streams': self.streams, 'actions': actions,
+                      'trees': tree_records, 'streams': self.streams, 'actions': self.action_results,
                       'requests': self.requests, 'setup': self.setup, 'reaped': self.reaped,
+                      'profile_effects': self.profile_effects,
                       'trace_bytes': self.trace_used, 'trace_lines': self.lines_used,
                       'config_sha256': 'sha256:' + hashlib.sha256(Path(sys.argv[1]).read_bytes()).hexdigest(),
                       'mcp_sha256': 'sha256:' + hashlib.sha256((ROOT / 'mcp.jsonl').read_bytes()).hexdigest()}
