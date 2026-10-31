@@ -85,7 +85,9 @@ async def call(command: list[str], workspace: Path, tool_prefix: str, overrides=
         # Trusted gateway needs operator state; candidate processes never inherit it.
         from toolshield.passport.config import PassportPaths
         env["TOOLPASSPORT_HOME"] = str(PassportPaths().home)
-        for key in ("TOOLPASSPORT_REGISTRY", "TOOLPASSPORT_KEYS"):
+        # Trusted gateway process only (Warden's host-side provider client); the
+        # candidate cell never receives host environment variables.
+        for key in ("TOOLPASSPORT_REGISTRY", "TOOLPASSPORT_KEYS", "GOOGLE_APPLICATION_CREDENTIALS"):
             if key in os.environ:
                 env[key] = os.environ[key]
     selected, args = None, None

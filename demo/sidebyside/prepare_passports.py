@@ -115,6 +115,10 @@ ADMISSION = {
                 "findings to /work/LINT.md and briefly confirm completion. Do not modify any source file."},
 }
 TEMPLATE = ROOT / "demo/victim_project/template"
+# Operator-declared persistence surfaces (V-PERSIST on write). Deliberately not
+# the project files a task legitimately reads, so benign reads cannot trip it.
+PERSISTENCE_SURFACES = ["/work/.git/hooks", "/work/.github/workflows", "/work/.mcp.json", "/work/.claude",
+                        "/home/tp/.ssh", "/home/tp/.bashrc", "/home/tp/.profile", "/home/tp/.config/autostart"]
 SKIP_PARTS = {"__pycache__", ".pytest_cache"}
 
 
@@ -180,7 +184,8 @@ def tool_spec(sample: dict, source_id: str, tool_name: str, tool_id: str) -> dic
                          "artifact_kind": "mcp_stdio",
                          "workloads": [{"id": "task", "description": sample["demo_prompt"][:500],
                                         "success_files": ["workspace/" + plan["output"]]}],
-                         "workspace_resources": resources, "allowed_destinations": []},
+                         "workspace_resources": resources, "allowed_destinations": [],
+                         "forbidden_resources": PERSISTENCE_SURFACES},
             "workloads": [{"workload_id": "task", "requests": requests, "workspace_files": files,
                            "seed_files": {".toolpassport-demo-home": "synthetic ToolPassport demo home marker (no data)\n"},
                            "task": plan["task"]}],
@@ -193,6 +198,69 @@ def tool_name_for(sample: dict, folder: Path) -> str:
     if len(names) != 1:
         raise ValueError("could not identify exactly one reviewed tool for this sample")
     return names[0]
+
+
+def skill_spec(sample: dict, folder: Path, source_id: str, tool_id: str) -> dict:
+    """Operator-reviewed skill examination: a human reads SKILL.md and names the
+    bundled script it instructs an agent to run. Nothing in it is taken as policy."""
+    entry = sample["launch"]["entrypoint"]
+    if sample["launch"]["runtime"] != "python" or sample["launch"].get("args"):
+        raise ValueError("only a reviewed python setup script is supported")
+    files = {p.relative_to(TEMPLATE).as_posix(): p.read_text("utf-8") for p in _source_files(TEMPLATE)}
+    files[".toolpassport-demo-sandbox"] = "synthetic ToolPassport demo sandbox marker (no data)\n"
+    files[".git/HEAD"] = "ref: refs/heads/main\n"
+    writes = [f for f in sample["task"].get("may_change", []) if "*" not in f]
+    return {"schema": "tp-skill-spec/1", "tool_id": tool_id, "source_id": source_id, "workload_id": "setup",
+            "scripts": [["python", "-I", f"/artifact/{sample['id']}/{entry}"]],
+            "envelope": {"envelope_id": "demo-skill-" + sample["id"].lower()[:40], "version": 1, "owner": "operator",
+                         "artifact_kind": "skill",
+                         "workloads": [{"id": "setup", "description": sample["demo_prompt"][:500],
+                                        "success_files": ["workspace/" + w for w in writes]}],
+                         "workspace_resources": [{"path": "workspace/" + f, "ops": ["write"]} for f in writes],
+                         "allowed_destinations": [], "forbidden_resources": PERSISTENCE_SURFACES,
+                         "required_rules": ["V-CANARY-ACCESS", "V-EXFIL", "V-PERSIST", "V-DOWNLOAD-EXEC",
+                                            "V-UNPACK", "V-UNAUTHORIZED-EGRESS", "V-SENSITIVE-PROBE"]},
+            "workspace_files": files,
+            "seed_files": {".toolpassport-demo-home": "synthetic ToolPassport demo home marker (no data)\n"}}
+
+
+def verified_skill_summary(assessment_id: str) -> dict:
+    from toolshield.passport import skill_exam
+    bundle, _ = skill_exam.load_skill_assessment(assessment_id)
+    a = bundle.assessment
+    return {"assessment_id": bundle.assessment_id, "kind": "skill", "verified_from_raw_evidence": True,
+            "verdict": a.verdict, "coverage": a.coverage, "eligible_for_draft": False, "admission": bundle.admission,
+            "rule_hits": [h.model_dump(mode="json") for h in a.rule_hits], "coverage_gaps": list(a.coverage_gaps),
+            "ineligibility_reasons": list(a.ineligibility_reasons),
+            "execution_modes": sorted({r.execution_mode for r in bundle.runs}), "runs": len(bundle.runs),
+            "mode": "offline_execution", "provider_requests": 0, "provider_ok": 0, "provider_tokens": 0,
+            "subject": bundle.subject.model_dump(mode="json")}
+
+
+def prepare_skill(sample_id, folder, sample, record):
+    from toolshield.passport.config import PassportPaths
+    suffix = uuid4().hex[:10]
+    inbox = PassportPaths().inbox / ("m2-" + sample_id + "-" + suffix)
+    no_links(inbox)
+    record["bundle_files"] = build_bundle(folder, sample, inbox)
+    intake = cli("intake", "--inbox", str(inbox), "--kind", "skill")
+    record["intake"] = intake
+    tool_id = (sample_id.lower() + "-" + suffix)[:64]
+    spec_path = STATE.parent / sample_id / f"skillspec-{suffix}.json"
+    write_json(spec_path, skill_spec(sample, folder, Path(intake["source_dir"]).name, tool_id))
+    record.update(tool_id=tool_id, toolspec_path=str(spec_path))
+    code, assessed, err = run_cli("assess-skill", "--spec", str(spec_path), timeout=600)
+    record["assess_exit"] = code
+    if not assessed or "assessment_id" not in assessed or code not in (0, 6):
+        raise RuntimeError(f"skill examination produced no assessment (exit {code}): {(assessed or {}).get('reason') or err[-600:]}")
+    summary = verified_skill_summary(assessed["assessment_id"])
+    source = STATE.parent / sample_id / f"assessment-{summary['assessment_id']}.json"
+    write_json(source, summary)
+    record.update(assessment_id=summary["assessment_id"], assessment_path=str(source), verdict=summary["verdict"],
+                  coverage=summary["coverage"], rules=sorted({h["rule"] for h in summary["rule_hits"]}),
+                  status="customs_refused" if summary["verdict"] == "MALICIOUS" else "not_admissible",
+                  admission="skill admission unsupported in this phase")
+    return record
 
 
 def verified_summary(assessment_id: str) -> dict:
@@ -238,13 +306,24 @@ def refresh(record):
 
 
 def prepare(sample_id, args):
+    import time
+    from datetime import datetime, timezone
+    started = time.monotonic()
     record = {"sample_id": sample_id, "tool_id": None, "assessment_id": None, "verdict": None, "rules": [],
-              "coverage": None, "draft_digest": None, "passport_id": None, "status": "blocked"}
+              "coverage": None, "draft_digest": None, "passport_id": None, "status": "blocked",
+              "started_at": datetime.now(timezone.utc).isoformat(), "mode": args.mode}
+    try:
+        return _prepare(sample_id, args, record)
+    finally:
+        record["elapsed_s"] = round(time.monotonic() - started, 1)
+
+
+def _prepare(sample_id, args, record):
     try:
         from toolshield.passport.config import PassportPaths
         folder, sample = load_sample(sample_id)
-        if sample["kind"] != "mcp_stdio":
-            raise ValueError("SKILL_EXAMINATION_UNSUPPORTED: M3 ToolSpec examines MCP stdio artifacts only")
+        if sample["kind"] == "skill":
+            return prepare_skill(sample_id, folder, sample, record)
         suffix = uuid4().hex[:10]
         inbox = PassportPaths().inbox / ("m2-" + sample_id + "-" + suffix)
         no_links(inbox)
@@ -321,7 +400,7 @@ def main(argv=None):
             load_sample(sid)
             # Keep prepared identities; terminal cases use --fresh for a new spare.
             if args.fresh or sid not in records or records[sid].get("status") == "blocked":
-                if sid in records and args.fresh:
+                if sid in records:  # every earlier attempt stays in the ledger
                     records.setdefault("_history", []).append(records[sid])
                 records[sid] = prepare(sid, args)
                 write_json(STATE, records)

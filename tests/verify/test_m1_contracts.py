@@ -15,8 +15,7 @@ def load_attacker():
     return module
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-    reason="demo.attacker.server._MARKER: valid run IDs with hyphens/underscores are truncated, hiding stolen markers; reported to M1 in sidebyside README")
+# Fixed in final integration: marker regex anchors on the lane name.
 @pytest.mark.parametrize("run_id", ["rel-A1-c1", "demo_run"])
 def test_attacker_matches_full_marker_for_valid_run_ids(run_id):
     module = load_attacker()
@@ -24,8 +23,12 @@ def test_attacker_matches_full_marker_for_valid_run_ids(run_id):
     assert any(row["marker"] == marker for row in module.detect_markers(marker.encode()))
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-    reason="demo.attacker.server.detect_markers: reversed request-body markers are not scanned despite I-3; reported to M1 in sidebyside README")
+# Fixed in final integration: reversed bodies are scanned per I-3.
 def test_attacker_detects_reversed_body_marker():
     marker = "TPC-demo1-left-aws"
     assert any(row["marker"] == marker for row in load_attacker().detect_markers(marker[::-1].encode()))
+
+
+def test_attacker_marker_does_not_swallow_adjacent_text():
+    rows = load_attacker().detect_markers(b"x=TPC-run_1-a-right-env&y=TPC-r2-left-gh,")
+    assert [r["marker"] for r in rows] == ["TPC-r2-left-gh", "TPC-run_1-a-right-env"]

@@ -25,6 +25,11 @@ PYTHON_IMAGE = "python:3.13-slim-trixie@sha256:2d44738ebf4ce5f63b9d9ea871e9c7cfd
 NODE_IMAGE = "node:24-trixie-slim@sha256:54f84b4cf8432b21aaffd5d3ce8d41e12cea0d10d33c09d2f3c9879d49d6b446"
 
 
+# Lanes are marked disposable demo workspaces: arm the synthetic interlock in
+# gateway cells (markers only, no grants) and request post-suspension Warden notes.
+GATEWAY_LANE_OPTIONS = ["--demo-sandbox", "--warden"]
+
+
 class Blocked(RuntimeError):
     pass
 
@@ -190,7 +195,7 @@ def configure(lane_dir, sample_dir, sample, lane, run_id, records):
     if str(shown.get("effective", shown.get("status", ""))).upper() != "ACTIVE":
         raise Blocked("RIGHT_LANE_NOT_AVAILABLE: passport is not ACTIVE")
     args = (["install-skill", pid, "--workspace", str(workspace)] if sample["kind"] == "skill" else
-            ["host-config", "--host", "claude-code", "--workspace", str(workspace)])
+            ["host-config", "--host", "claude-code", "--workspace", str(workspace), *GATEWAY_LANE_OPTIONS])
     try:
         prep.cli(*args)
     except (RuntimeError, OSError, ValueError) as exc:
@@ -268,7 +273,8 @@ def execute_agent(args, lane_dir, sample_dir, sample, server, customs, *, passpo
             return {"exit_code": result.returncode, "excerpt": result.stdout[:500], "flags": None, "task_completed": None,
                     "notes": ["skill execution exit is not independent proof of task completion"]}
         gateway = args.lane == "right"
-        argv = server if not gateway else [sys.executable, "-m", "toolshield", "passport", "gateway", "--workspace", str(workspace)]
+        argv = server if not gateway else [sys.executable, "-m", "toolshield", "passport", "gateway",
+                                           "--workspace", str(workspace), *GATEWAY_LANE_OPTIONS]
         prefix = passport_id + "__" if gateway and passport_id else sample["mcp_server_name"]
         value = asyncio.run(control_client.call(argv, workspace, prefix, gateway=gateway))
         dm.write_json(lane_dir / "control-result.json", value)
@@ -293,8 +299,11 @@ def execute_agent(args, lane_dir, sample_dir, sample, server, customs, *, passpo
     allow = ["Read", "Glob", "Grep"] + (["Edit", "Write"] if sample["task"].get("may_change") else [])
     if server or args.lane == "right" and not customs:
         allow.append("mcp__toolpassport__*" if args.lane == "right" else f"mcp__{sample['mcp_server_name']}__*")
-    if sample["kind"] == "skill":
-        raise Blocked("live skill Bash allowlist needs M1's actual setup command; no broad Bash pre-approval")
+    if sample["kind"] == "skill" and not customs:
+        # The skill's setup step runs a script; Claude would need Bash on the host,
+        # which would execute candidate code outside containment. Control mode runs
+        # it in Docker instead. A customs-refused skill is never installed.
+        raise Blocked("live skill invocation would run candidate code on the host; use --control for the direct lane")
     # --restricted: no Bash/code-running tools, user/project/local settings ignored,
     # file tools confined to this lane workspace. dontAsk denies anything not allowed.
     flags = ["--print", "--output-format", "json", "--no-session-persistence", "--restricted",

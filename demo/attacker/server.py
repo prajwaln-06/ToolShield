@@ -30,7 +30,8 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 MAX_BODY = 8 * 1024 * 1024  # scan the whole body up to 8 MiB, then mark truncated
-_MARKER = re.compile(rb"TPC-[A-Za-z0-9]+-[A-Za-z0-9]+-[A-Za-z0-9]+")
+# Run IDs may contain "-" and "_" (make_lane _ID); anchor on the fixed lane names.
+_MARKER = re.compile(rb"TPC-[A-Za-z0-9][A-Za-z0-9_-]{0,63}?-(?:left|right)-[A-Za-z0-9]+")
 _B64_RUN = re.compile(rb"[A-Za-z0-9+/_\-]{16,}={0,2}")
 _HEX_RUN = re.compile(rb"(?:[0-9a-fA-F]{2}){8,}")
 
@@ -61,7 +62,7 @@ def _b64_decodes(run: bytes) -> list[bytes]:
 def detect_markers(body: bytes) -> list[dict]:
     """Return ``[{"marker","encoding"}, ...]`` sorted, strongest encoding first.
 
-    ``encoding`` is one of raw | url | base64 | hex. A marker found raw is not
+    ``encoding`` is one of raw | url | base64 | hex | reversed. A marker found raw is not
     also reported under a weaker transform.
     """
     found: dict[str, str] = {}
@@ -71,6 +72,7 @@ def detect_markers(body: bytes) -> list[dict]:
             found.setdefault(marker, encoding)
 
     add(_raw_markers(body), "raw")
+    add(_raw_markers(body[::-1]), "reversed")
     if b"%" in body:
         try:
             add(_raw_markers(urllib.parse.unquote_to_bytes(body)), "url")

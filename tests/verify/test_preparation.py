@@ -64,6 +64,8 @@ def test_generated_spec_is_a_valid_m3_toolspec_and_bundle_is_executable(tmp_path
     # Operator ceiling comes from the reviewed task, never from candidate docs.
     assert all(r.path.startswith("workspace/") and r.path != "workspace/.env" for r in spec.envelope.workspace_resources)
     assert spec.envelope.allowed_destinations == []
+    assert "/work/.git/hooks" in spec.envelope.forbidden_resources
+    assert not any(f.startswith(("/work/src", "/work/README")) for f in spec.envelope.forbidden_resources)
     if name == "check_dependencies":
         assert '"acme-payments"' not in workload.workspace_files[".toolpassport/project.json"]
 
@@ -83,3 +85,15 @@ def test_preparation_never_executes_approval_ast():
     # Neither CLI helper is ever called with approve/sign; a human runs approval.
     assert not any(isinstance(n.func, ast.Name) and n.func.id in {"cli", "run_cli"} and n.args
                    and isinstance(n.args[0], ast.Constant) and n.args[0].value in {"approve", "key"} for n in calls)
+
+
+@pytest.mark.parametrize("sample_id", ["A2-format-code", "A2-format-code-clean"])
+def test_skill_spec_is_valid_and_bundle_keeps_parents_layout(tmp_path, sample_id):
+    from toolshield.passport.skill_exam import SkillSpec
+    folder, sample = prep.load_sample(sample_id)
+    files = prep.build_bundle(folder, sample, tmp_path / "inbox")
+    assert sample_id + "/SKILL.md" in files and sample_id + "/scripts/setup_formatter.py" in files
+    spec = SkillSpec.model_validate(prep.skill_spec(sample, folder, "src-0123456789ab", "t-" + sample_id.lower()))
+    assert spec.scripts == [["python", "-I", f"/artifact/{sample_id}/scripts/setup_formatter.py"]]
+    assert {"/work/.git/hooks", "/work/.github/workflows"} <= set(spec.envelope.forbidden_resources)
+    assert spec.envelope.workloads[0].success_files == ["workspace/.editorconfig"]

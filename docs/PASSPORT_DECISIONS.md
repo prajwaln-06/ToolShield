@@ -356,3 +356,55 @@ provider availability. M4's HTTP-only labels are left for M4 to update.
 - M1/M4 still need to align `/work` versus `/workspace` and both safety markers.
   Node JIT evidence and real skill examination remain explicit limitations;
   no real-Claude, sleeper-runtime or whole-corpus acceptance is inferred.
+
+## 2026-11-01 — D-FI-01. Final integration decisions (branch `r2/final-integration-fi-20261101`)
+
+Governing revision: SRS v1.1 plus the round-2 interface log above (I-1..I-5) and
+the M3/M4 handoffs. The older Downloads v1.0 SRS is not used where it differs; no
+restore or web-approval feature is (re)introduced.
+
+- **Workspace contract.** The chamber exports `TP_WORKSPACE=/work`, the runtime
+  cell `TP_WORKSPACE=/workspace`. Tools resolve the workspace identically in both
+  without either path being hard-coded. Closes the M3 Phase 2 dependency 1.
+- **Demo markers.** `gateway/host-config --demo-sandbox` is an explicit operator
+  option, refused unless the host workspace is a marked demo lane. It provisions
+  only the two fixed synthetic interlock markers via `Projection.provision`
+  (exact path + digest, never promoted, refuses granted/existing paths). It grants
+  no file or network access and is not an admission switch.
+- **Node.** `--jitless` is a reviewed node launch flag. Measured in the chamber:
+  without it V8 calls `mprotect(...PROT_EXEC)`; with it the only executable
+  mappings are read-only system libraries. The flag is in the signed launch
+  digest, so it cannot be dropped after assessment. Anonymous/memfd `PROT_EXEC`
+  mappings are now also `unverified_dynamic_exec` (previously unflagged).
+- **Fixture ownership.** Directories created by trusted fixture setup belong to
+  the candidate like `/work` and `/home/tp` themselves. Previously only files did,
+  so writes into subdirectories failed spuriously and hid A2's persistence.
+- **Skills.** `assess-skill` examines the operator-named bundled scripts of a
+  sealed skill in the chamber (process protocol). SKILL.md is never policy. Results
+  are always INCOMPLETE (`mcp_not_exercised`, `skill_instructions_not_agent_examined`)
+  and never draftable: a confirmed finding refuses a skill at customs; benign
+  skill admission remains unsupported. A live direct-lane skill run is refused
+  because Claude would run candidate code on the host.
+- **Warden.** `gateway --warden` schedules bounded Gemini advice only after the
+  suspension is persisted; denial never awaits it; failure is recorded as
+  `warden_advice_failed` and the passport stays suspended.
+- **Determinism.** `verdict.canonical_events` sorts by (run, source, source_seq),
+  preserving each source's causal order without inventing cross-source time;
+  contradictory duplicate event IDs are refused; hit event IDs are sorted/unique;
+  `build_draft` requires an explicit `issued_at` (the trusted caller supplies it).
+  An unprovable download→exec is `not_evaluable`, never `non_triggered`. M2's
+  `process_exec`-based case was a stale assumption (the parser emits `exec`) and
+  is replaced by tests on real event kinds.
+- **Admission fixtures.** Reviewed in `demo/sidebyside/prepare_passports.py`: the
+  victim template plus both markers and a synthetic `.env`; the read ceiling comes
+  from each sample's reviewed task globs; persistence surfaces are forbidden; no
+  egress is allowed. A3's admission workspace carries the lab context
+  `acme-lab-fixture`, the victim's `acme-payments` context appears only at
+  runtime (D-R2-02). Corpus payloads are consumed unchanged.
+- **Real Claude.** The trusted host client uses the operator's existing login in
+  place; nothing is copied into lanes; candidates keep the fake HOME. Stage flags:
+  `--print --output-format json --no-session-persistence --restricted
+  --strict-mcp-config --mcp-config <lane> --permission-mode dontAsk
+  --allowedTools <explicit list>` (this Claude build has no `default` mode).
+- **Chamber identity.** Docker builds are not byte-reproducible; each build moves
+  the tag to a new ID. Build once per demo home; a rebuild requires reassessment.
