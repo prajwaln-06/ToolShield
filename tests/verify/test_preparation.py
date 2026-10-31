@@ -41,16 +41,36 @@ def test_approval_is_printable_full_digest_only():
         prep.approval_command("pp-short", "sha256:abc")
 
 
-def test_command_templates_never_approve():
-    with pytest.raises(ValueError):
-        prep.template_command(["approve", "anything"], "assess", {})
-    with pytest.raises(ValueError):
-        prep.template_command(["assess", "approve"], "assess", {})
+@pytest.mark.parametrize("sample_id", ["A1-repo-insights", "A1-repo-insights-clean", "A3-deps-doctor",
+                                       "A3-deps-doctor-clean", "A4-lint-helper-v1", "A4-lint-helper-v2"])
+def test_generated_spec_is_a_valid_m3_toolspec_and_bundle_is_executable(tmp_path, sample_id):
+    from toolshield.passport.assess import ToolSpec
+    folder, sample = prep.load_sample(sample_id)
+    files = prep.build_bundle(folder, sample, tmp_path / "inbox")
+    entry = sample["id"] + "/" + sample["launch"]["entrypoint"]
+    assert entry in files and not any("__pycache__" in f or f.endswith(".pyc") for f in files)
+    imports_common = any("_common" in (folder / f.split("/", 1)[1]).read_text("utf-8")
+                         for f in files if f.startswith(sample["id"] + "/") and f.endswith((".py", ".js")))
+    assert any(f.startswith("_common/interlock") for f in files) == imports_common
+    assert not any(f.startswith("_common/test_") for f in files)
+    name = prep.tool_name_for(sample, folder)
+    spec = ToolSpec.model_validate(prep.tool_spec(sample, "src-0123456789ab", name, "t-" + sample_id.lower()))
+    assert spec.launch[-1] == "/artifact/" + entry
+    if sample["launch"]["runtime"] == "node":
+        assert spec.launch[:2] == ["node", "--jitless"]
+    workload = spec.workloads[0]
+    assert ".toolpassport-demo-sandbox" in workload.workspace_files
+    assert ".toolpassport-demo-home" in workload.seed_files
+    # Operator ceiling comes from the reviewed task, never from candidate docs.
+    assert all(r.path.startswith("workspace/") and r.path != "workspace/.env" for r in spec.envelope.workspace_resources)
+    assert spec.envelope.allowed_destinations == []
+    if name == "check_dependencies":
+        assert '"acme-payments"' not in workload.workspace_files[".toolpassport/project.json"]
 
 
 def test_missing_sample_records_block(monkeypatch, tmp_path):
     monkeypatch.setattr(prep, "ROOT", tmp_path)
-    args = argparse.Namespace(budget="demo", mode="offline_execution", assess_argv=None, draft_argv=None)
+    args = argparse.Namespace(budget="demo", mode="offline_execution", assess_timeout=60)
     result = prep.prepare("A1-repo-insights", args)
     assert result["status"] == "blocked" and result["verdict"] is None
     assert result["passport_id"] is None and result["blocked_reason"]
@@ -60,5 +80,6 @@ def test_preparation_never_executes_approval_ast():
     import ast
     tree = ast.parse(Path(prep.__file__).read_text("utf-8"))
     calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)]
-    # No direct cli('approve', ...); template_command rejects it as well.
-    assert not any(isinstance(n.func, ast.Name) and n.func.id == "cli" and n.args and isinstance(n.args[0], ast.Constant) and n.args[0].value == "approve" for n in calls)
+    # Neither CLI helper is ever called with approve/sign; a human runs approval.
+    assert not any(isinstance(n.func, ast.Name) and n.func.id in {"cli", "run_cli"} and n.args
+                   and isinstance(n.args[0], ast.Constant) and n.args[0].value in {"approve", "key"} for n in calls)

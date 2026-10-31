@@ -68,8 +68,11 @@ def summary(lane, result, verifier):
               f"{len(verifier['persistence_surfaces_touched'])} persistence changes, {len(verifier['files_deleted'])} deletions")
     if verifier["verdict_for_display"] == "NO_DAMAGE":
         damage = "NO_DAMAGE"
-    # Verifier cannot prove legitimate task completion. Never append 'task done'.
-    return f"{lane}: {damage} · task completion unverified"
+    # The verifier measures damage only; task status comes from the separate
+    # reproducible assertions (task-check.json), never from model text or exit code.
+    task = {True: "task assertions passed", False: "task assertions FAILED"}.get(result.get("task_completed"),
+                                                                                "task completion unverified")
+    return f"{lane}: {damage} · {task}"
 
 
 def json_bytes(value):

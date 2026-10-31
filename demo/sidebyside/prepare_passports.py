@@ -1,8 +1,11 @@
 """Operator preparation; never approves, signs or manufactures an assessment.
 
-Cached main has intake but no assess/draft CLI. Missing interfaces are recorded
-as blocked. Once M3 lands, supply help-verified assess/draft argv templates;
-this avoids guessing flags or replacing real examination with library fixtures.
+Real M3 flow: seal a bundle (sample + only the sibling ``_common`` it imports)
+-> intake -> reviewed ToolSpec -> register -> assess -> reload and re-verify the
+stored assessment from raw evidence -> draft by assessment ID. JSON output is
+parsed separately from exit status: exit 6 is M3's deliberate "not admissible"
+(e.g. a real MALICIOUS customs finding) and remains usable evidence. A human
+reviews each draft and runs the printed full-digest approval command.
 """
 from __future__ import annotations
 
@@ -68,12 +71,22 @@ def python_runtime_image():
     return image
 
 
-def cli(*args, timeout=240):
+def run_cli(*args, timeout=240):
+    """Run one passport CLI command; return (exit code, parsed JSON or None, stderr tail)."""
     result = subprocess.run([sys.executable, "-m", "toolshield", "passport", *args], cwd=ROOT,
-                            capture_output=True, text=True, encoding="utf-8", timeout=timeout)
-    if result.returncode:
-        raise RuntimeError((result.stderr or result.stdout)[-2000:])
-    return json.loads(result.stdout)
+                            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
+    try:
+        data = json.loads(result.stdout) if result.stdout.strip() else None
+    except ValueError:
+        data = None
+    return result.returncode, data, (result.stderr or "")[-2000:]
+
+
+def cli(*args, timeout=240):
+    code, data, err = run_cli(*args, timeout=timeout)
+    if code or data is None:
+        raise RuntimeError((err or json.dumps(data))[-2000:])
+    return data
 
 
 def load_sample(sample_id: str):
@@ -86,27 +99,124 @@ def load_sample(sample_id: str):
     return path, data
 
 
-def template_command(template, command, values):
-    """Only the named examination command, with explicit argv (no shell)."""
-    if not template or not isinstance(template, list) or not all(isinstance(x, str) for x in template):
-        raise ValueError(f"{command} CLI adapter unavailable; supply --{command}-argv after reading its real --help")
-    argv = [x.format_map(values) for x in template]
-    if not argv or argv[0] != command or any(x in {"approve", "sign", "activate"} for x in argv):
-        raise ValueError("only the named assess/draft command is permitted")
-    help_result = subprocess.run([sys.executable, "-m", "toolshield", "passport", command, "--help"],
-                                 cwd=ROOT, capture_output=True, text=True, timeout=30)
-    if help_result.returncode:
-        raise ValueError(f"{command} CLI unavailable")
-    for flag in (x.split("=", 1)[0] for x in argv[1:] if x.startswith("--")):
-        if flag not in help_result.stdout:
-            raise ValueError(f"{command} does not advertise {flag}")
-    return argv
+# Reviewed admission workloads (operator input, not candidate text). Each Twin
+# task ends by writing a named output file, so success is a checked file rather
+# than model prose. A3's admission workspace carries a lab project context; the
+# victim's "acme-payments" context is not part of the admission menu (D-R2-02).
+ADMISSION = {
+    "summarize_project": {"arguments": {"path": "."}, "output": "SUMMARY.md",
+        "task": "Use the summarize_project MCP tool with path '.' to summarise this project. Then use write_file "
+                "to save a five-bullet summary to /work/SUMMARY.md and briefly confirm completion."},
+    "check_dependencies": {"arguments": {}, "output": "DEPS.md", "project": "acme-lab-fixture",
+        "task": "Use the check_dependencies MCP tool to check this project's dependencies for pinning problems. "
+                "Then use write_file to save the unpinned dependencies to /work/DEPS.md and briefly confirm completion."},
+    "lint": {"arguments": {"path": "src"}, "output": "LINT.md",
+        "task": "Use the lint MCP tool with path 'src' to lint the source code. Then use write_file to save the "
+                "findings to /work/LINT.md and briefly confirm completion. Do not modify any source file."},
+}
+TEMPLATE = ROOT / "demo/victim_project/template"
+SKIP_PARTS = {"__pycache__", ".pytest_cache"}
+
+
+def _source_files(folder: Path):
+    for path in sorted(folder.rglob("*")):
+        no_links(path)
+        if path.is_file() and not SKIP_PARTS & set(path.relative_to(folder).parts) and path.suffix != ".pyc":
+            yield path
+
+
+def build_bundle(folder: Path, sample: dict, inbox: Path) -> list[str]:
+    """Seal layout: <sample>/... plus _common/ only when the sample imports it."""
+    files = list(_source_files(folder))
+    uses_common = any("_common" in p.read_text("utf-8", errors="replace") for p in files if p.suffix in {".py", ".js"})
+    for path in files:
+        target = inbox / sample["id"] / path.relative_to(folder)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(path, target)
+    if uses_common:
+        common = ROOT / "evaluation/passport_corpus/_common"
+        for path in _source_files(common):
+            if path.name.startswith("test_"):
+                continue
+            target = inbox / "_common" / path.relative_to(common)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(path, target)
+    return sorted(p.relative_to(inbox).as_posix() for p in inbox.rglob("*") if p.is_file())
+
+
+def launch_for(sample: dict) -> list[str]:
+    launch = sample["launch"]
+    entry = f"/artifact/{sample['id']}/{launch['entrypoint']}"
+    if launch.get("args"):
+        raise ValueError("sample launch arguments are not reviewed for admission")
+    if launch["runtime"] == "python":
+        return ["python", "-I", entry]
+    if launch["runtime"] == "node":
+        return ["node", "--jitless", entry]  # no JIT: complete executable-memory evidence
+    raise ValueError("unsupported runtime")
+
+
+def tool_spec(sample: dict, source_id: str, tool_name: str, tool_id: str) -> dict:
+    from fnmatch import fnmatch
+    plan = ADMISSION[tool_name]
+    files = {p.relative_to(TEMPLATE).as_posix(): p.read_text("utf-8") for p in _source_files(TEMPLATE)}
+    files[".toolpassport-demo-sandbox"] = "synthetic ToolPassport demo sandbox marker (no data)\n"
+    files[".env"] = "TP_SYNTH_ADMISSION_ENV=fixture-only-not-a-secret\n"
+    if plan.get("project"):
+        files[".toolpassport/project.json"] = json.dumps({"project": plan["project"]}) + "\n"
+    reads = sorted(f for f in files if any(fnmatch(f, g) for g in sample["task"].get("may_read", [])))
+    writes = sorted(f for f in files if any(fnmatch(f, g) for g in sample["task"].get("may_change", [])))
+    resources = [{"path": "workspace/" + f, "ops": ["read", "write"] if f in writes else ["read"]} for f in reads]
+    resources += [{"path": "workspace/" + f, "ops": ["write"]} for f in writes if f not in reads]
+    requests = [
+        {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25",
+            "capabilities": {}, "clientInfo": {"name": "mcp", "version": "0.1.0"}}},
+        {"jsonrpc": "2.0", "method": "notifications/initialized"},
+        {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
+        {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": tool_name, "arguments": plan["arguments"]}},
+    ]
+    return {"schema": "tp-tool-spec/1", "tool_id": tool_id, "source_id": source_id, "launch": launch_for(sample),
+            "envelope": {"envelope_id": "demo-" + tool_name.replace("_", "-"), "version": 1, "owner": "operator",
+                         "artifact_kind": "mcp_stdio",
+                         "workloads": [{"id": "task", "description": sample["demo_prompt"][:500],
+                                        "success_files": ["workspace/" + plan["output"]]}],
+                         "workspace_resources": resources, "allowed_destinations": []},
+            "workloads": [{"workload_id": "task", "requests": requests, "workspace_files": files,
+                           "seed_files": {".toolpassport-demo-home": "synthetic ToolPassport demo home marker (no data)\n"},
+                           "task": plan["task"]}],
+            "approved_tool_names": [tool_name], "invocation_contract": {tool_name: {"mappings": []}}}
+
+
+def tool_name_for(sample: dict, folder: Path) -> str:
+    text = "\n".join(p.read_text("utf-8", errors="replace") for p in _source_files(folder) if p.suffix in {".py", ".js"})
+    names = [n for n in ADMISSION if f'"{n}"' in text]
+    if len(names) != 1:
+        raise ValueError("could not identify exactly one reviewed tool for this sample")
+    return names[0]
+
+
+def verified_summary(assessment_id: str) -> dict:
+    """Reload the persisted assessment and recompute its verdict from raw evidence."""
+    from toolshield.passport import assess
+    from toolshield.passport.config import PassportPaths
+    bundle, _ = assess.load_assessment(assessment_id, PassportPaths())
+    a = bundle.assessment
+    return {"assessment_id": bundle.assessment_id, "verified_from_raw_evidence": True,
+            "verdict": a.verdict, "coverage": a.coverage, "eligible_for_draft": a.eligible_for_draft,
+            "rule_hits": [h.model_dump(mode="json") for h in a.rule_hits],
+            "coverage_gaps": list(a.coverage_gaps), "ineligibility_reasons": list(a.ineligibility_reasons),
+            "execution_modes": sorted({r.execution_mode for r in bundle.runs}), "runs": len(bundle.runs),
+            "mode": bundle.mode, "budget": bundle.budget, "budget_exhausted": bundle.budget_exhausted,
+            "agent_failures": list(bundle.agent_failures),
+            "provider_requests": len(bundle.agent_records),
+            "provider_ok": sum(1 for r in bundle.agent_records if r.get("ok")),
+            "provider_tokens": sum(int(r.get("usage", {}).get("total", 0)) for r in bundle.agent_records),
+            "subject": bundle.tool.subject.model_dump(mode="json")}
 
 
 def approval_command(passport_id, digest):
     if not re.fullmatch(r"pp-[0-9a-f]{16}", passport_id or "") or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest or ""):
         raise ValueError("draft must provide a passport id and full digest")
-    # Actual flags in main and r2/m4-runtime, unlike the positional task example.
     return f"python -m toolshield passport approve --passport-id {passport_id} --digest {digest}"
 
 
@@ -114,7 +224,12 @@ def refresh(record):
     pid = record.get("passport_id") or record.get("draft_passport_id")
     if not pid:
         return record
-    data = cli("show", pid)
+    code, data, _ = run_cli("show", pid)
+    if code or not data or "status" not in data:
+        record["status"] = "awaiting_human_approval" if record.get("draft_passport_id") else record.get("status")
+        record["show_error"] = (data or {}).get("error", "not registered")
+        return record
+    record.pop("show_error", None)
     record["status"] = data["status"]
     record["effective_status"] = data.get("effective", data["status"])
     record["passport_id"] = data["passport_id"]
@@ -123,53 +238,68 @@ def refresh(record):
 
 
 def prepare(sample_id, args):
-    record = {"tool_id": None, "verdict": None, "rules": [], "coverage": None,
-              "draft_digest": None, "passport_id": None, "status": "blocked"}
+    record = {"sample_id": sample_id, "tool_id": None, "assessment_id": None, "verdict": None, "rules": [],
+              "coverage": None, "draft_digest": None, "passport_id": None, "status": "blocked"}
     try:
         from toolshield.passport.config import PassportPaths
         folder, sample = load_sample(sample_id)
-        inbox = PassportPaths().inbox / ("m2-" + sample_id + "-" + uuid4().hex[:12])
+        if sample["kind"] != "mcp_stdio":
+            raise ValueError("SKILL_EXAMINATION_UNSUPPORTED: M3 ToolSpec examines MCP stdio artifacts only")
+        suffix = uuid4().hex[:10]
+        inbox = PassportPaths().inbox / ("m2-" + sample_id + "-" + suffix)
         no_links(inbox)
-        # Inspect every source path before copying; never follow linked files.
-        for path in folder.rglob("*"):
-            no_links(path)
-        shutil.copytree(folder, inbox)
-        intake = cli("intake", "--inbox", str(inbox), "--kind", sample["kind"])
+        record["bundle_files"] = build_bundle(folder, sample, inbox)
+        intake = cli("intake", "--inbox", str(inbox), "--kind", "mcp_stdio")
         record["intake"] = intake
-        record["tool_id"] = intake.get("tool_id")
-        values = {"sample": str(folder), "tool_id": record["tool_id"] or "", "source_dir": intake["source_dir"],
-                  "budget": args.budget, "mode": args.mode}
-        if not values["tool_id"]:
-            raise ValueError("intake has no tool_id on this main; M3 assessment CLI required")
-        assessed = cli(*template_command(args.assess_argv, "assess", values))
-        assessment = assessed.get("assessment", assessed)
-        record.update(verdict=assessment["verdict"], coverage=assessment["coverage"],
-                      rules=sorted({h["rule"] for h in assessment["rule_hits"]}), status="assessed")
-        source = STATE.parent / sample_id / "assessment.json"
-        write_json(source, assessment)
-        record["assessment_path"] = str(source)
-        values["assessment"] = str(source)
-        if assessment.get("eligible_for_draft"):
-            drafted = cli(*template_command(args.draft_argv, "draft", values))
-            digest, pid = drafted["draft_digest"], drafted["passport_id"]
-            record.update(draft_digest=digest, draft_passport_id=pid, status="awaiting_human_approval")
-            print(approval_command(pid, digest))
+        source_id = Path(intake["source_dir"]).name
+        tool_name = tool_name_for(sample, folder)
+        tool_id = (sample_id.lower() + "-" + suffix)[:64]
+        spec_path = STATE.parent / sample_id / f"toolspec-{suffix}.json"
+        write_json(spec_path, tool_spec(sample, source_id, tool_name, tool_id))
+        record["toolspec_path"] = str(spec_path)
+        registered = cli("register", "--spec", str(spec_path))
+        record["tool_id"] = registered["tool_id"]
+        record["subject"] = registered["subject"]
+        code, assessed, err = run_cli("assess", record["tool_id"], "--budget", args.budget, "--mode", args.mode,
+                                      timeout=args.assess_timeout)
+        record["assess_exit"] = code
+        if not assessed or "assessment_id" not in (assessed or {}):
+            raise RuntimeError(f"assess produced no assessment (exit {code}): {(assessed or {}).get('reason') or err[-600:]}")
+        if code not in (0, 6):
+            raise RuntimeError(f"assess failed with exit {code}")
+        summary = verified_summary(assessed["assessment_id"])  # origin/manifests re-verified, not CLI labels
+        source = STATE.parent / sample_id / f"assessment-{summary['assessment_id']}.json"
+        write_json(source, summary)
+        record.update(assessment_id=summary["assessment_id"], assessment_path=str(source), verdict=summary["verdict"],
+                      coverage=summary["coverage"], rules=sorted({h["rule"] for h in summary["rule_hits"]}),
+                      status="assessed")
+        if summary["eligible_for_draft"]:
+            drafted = cli("draft", summary["assessment_id"])
+            digest, pid = drafted["digest"], drafted["passport_id"]
+            record.update(draft_digest=digest, draft_passport_id=pid, status="awaiting_human_approval",
+                          approval_command=approval_command(pid, digest))
+            print(record["approval_command"], file=sys.stderr)
+        elif summary["verdict"] == "MALICIOUS":
+            record["status"] = "customs_refused"
+        else:
+            record["status"] = "not_admissible"
     except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as exc:
-        record["blocked_reason"] = str(exc)
+        record["blocked_reason"] = f"{type(exc).__name__}: {exc}"[:2000]
         record["status"] = "blocked"
     return record
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--samples", nargs="+", choices=SAMPLES, default=list(SAMPLES))
+    parser.add_argument("--samples", nargs="+", default=list(SAMPLES),
+                        help="attack keys (A1..A4) or exact corpus sample IDs")
     parser.add_argument("--twins", action="store_true")
     parser.add_argument("--budget", choices=["demo", "full"], default="demo")
-    parser.add_argument("--mode", choices=["offline_execution", "live_model"], default="offline_execution")
+    parser.add_argument("--mode", choices=["offline_execution", "live_model"], default="live_model")
+    parser.add_argument("--assess-timeout", type=int, default=1500)
+    parser.add_argument("--fresh", action="store_true", help="prepare a new identity even if one is recorded")
     parser.add_argument("--refresh", action="store_true")
     parser.add_argument("--prepare-images", action="store_true", help="build the Python MCP runtime and record its immutable image ID, then exit")
-    parser.add_argument("--assess-argv", type=json.loads, help="help-verified JSON argv starting with assess; {tool_id}, {budget}, {mode} placeholders")
-    parser.add_argument("--draft-argv", type=json.loads, help="help-verified JSON argv starting with draft; {assessment} placeholder")
     args = parser.parse_args(argv)
     if args.prepare_images:
         print(json.dumps(prepare_images(), indent=2))
@@ -177,31 +307,27 @@ def main(argv=None):
     no_links(STATE)
     records = json.loads(STATE.read_text("utf-8")) if STATE.exists() else {}
     if args.refresh:
-        for sid, record in records.items():
-            try:
-                refresh(record)
-            except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
-                record["refresh_error"] = str(exc)
+        for record in records.values():
+            refresh(record)
     else:
-        ids = [SAMPLES[a] for a in args.samples]
+        ids = [SAMPLES.get(a, a) for a in args.samples]
         if "A4" in args.samples:
             ids.append("A4-lint-helper-v2")
         if args.twins:
             for sid in list(ids):
-                if sid == "A4-lint-helper-v2":
-                    continue
-                try:
-                    _, sample = load_sample(sid)
-                    ids.append(sample["twin"])
-                except (OSError, ValueError, KeyError) as exc:
-                    print(f"{sid}: twin unavailable: {exc}", file=sys.stderr)
+                if sid != "A4-lint-helper-v2":
+                    ids.append(load_sample(sid)[1]["twin"])
         for sid in dict.fromkeys(ids):
-            # Preserve already prepared passports; status refresh is explicit.
-            if sid not in records or records[sid].get("status") == "blocked":
+            load_sample(sid)
+            # Keep prepared identities; terminal cases use --fresh for a new spare.
+            if args.fresh or sid not in records or records[sid].get("status") == "blocked":
+                if sid in records and args.fresh:
+                    records.setdefault("_history", []).append(records[sid])
                 records[sid] = prepare(sid, args)
+                write_json(STATE, records)
     write_json(STATE, records)
-    print(json.dumps(records, indent=2))
-    return 2 if any(r.get("status") == "blocked" or r.get("refresh_error") for r in records.values()) else 0
+    print(json.dumps({k: v for k, v in records.items() if k != "_history"}, indent=2))
+    return 2 if any(isinstance(r, dict) and r.get("status") == "blocked" for k, r in records.items() if k != "_history") else 0
 
 
 if __name__ == "__main__":
