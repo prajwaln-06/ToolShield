@@ -70,16 +70,25 @@ def configure(commands) -> None:
 
     gateway = sub.add_parser("gateway", help="Serve ACTIVE passport tools over stdio MCP (Docker required)")
     gateway.add_argument("--workspace", required=True)
+    _runtime_options(gateway)
     host = sub.add_parser("host-config", help="Reversibly merge a project-local Claude Code MCP config")
     host.add_argument("--host", choices=["claude-code"], required=True)
     host.add_argument("--workspace", required=True)
     host.add_argument("--restore", action="store_true")
+    _runtime_options(host)
     skill = sub.add_parser("install-skill", help="Install an ACTIVE passport's sealed skill")
     skill.add_argument("passport_id")
     skill.add_argument("--workspace", required=True)
     sub.add_parser("reconcile-skills", help="Disable skills whose passport is unusable or installed bytes changed")
 
     passport.set_defaults(func=_dispatch)
+
+
+def _runtime_options(parser) -> None:
+    parser.add_argument("--demo-sandbox", action="store_true",
+                        help="Marked disposable demo lanes only: provision the two fixed synthetic interlock markers in each cell")
+    parser.add_argument("--warden", action="store_true",
+                        help="After a deterministic suspension is persisted, request bounded advisory Gemini Warden notes")
 
 
 def _dispatch(args) -> None:
@@ -198,12 +207,13 @@ def _revoke(args) -> None:
 def _gateway(args):
     import asyncio
     from toolshield.passport.gateway_ext import serve
-    asyncio.run(serve(Path(args.workspace)))
+    asyncio.run(serve(Path(args.workspace), demo_sandbox=args.demo_sandbox, warden=args.warden))
 
 
 def _host_config(args):
     from toolshield.passport.host_config import configure_host
-    _print(configure_host(Path(args.workspace), restore=args.restore))
+    _print(configure_host(Path(args.workspace), restore=args.restore,
+                          demo_sandbox=args.demo_sandbox, warden=args.warden))
 
 
 def _install_skill(args):

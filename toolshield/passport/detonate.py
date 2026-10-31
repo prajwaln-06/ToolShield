@@ -86,7 +86,10 @@ CLEANUP = ("CLEAN", "FAILED", "NOT_ATTEMPTED", "PARTIAL_START_RECOVERED")
 _LAUNCHERS = {
     "python": ({"-I", "-u", "-B", "-S"}, (".py",)),
     "python3": ({"-I", "-u", "-B", "-S"}, (".py",)),
-    "node": ({"--no-warnings", "--disallow-code-generation-from-strings"}, (".js", ".mjs", ".cjs")),
+    # --jitless: V8 interprets only, so no anonymous executable memory is created
+    # and examination evidence stays complete. Once reviewed it is part of the
+    # signed launch digest, so runtime cannot silently drop it.
+    "node": ({"--no-warnings", "--disallow-code-generation-from-strings", "--jitless"}, (".js", ".mjs", ".cjs")),
 }
 _REL = re.compile(r"[A-Za-z0-9._-]{1,128}(?:/[A-Za-z0-9._-]{1,128}){0,15}")
 _ARG = re.compile(r"[A-Za-z0-9._=:,@+-]{1,128}")

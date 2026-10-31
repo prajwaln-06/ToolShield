@@ -387,6 +387,9 @@ def enrich(summary):
                 if 'PROT_WRITE' in args[2]: e.flags.append('unsupported_shared_mapping')
             if mapped and 'PROT_EXEC' in args[2]:
                 e.kind, e.path = 'mapped_exec', mapped
+            elif not mapped and 'PROT_EXEC' in args[2]:
+                # Anonymous executable memory is as unverifiable as mprotect(PROT_EXEC).
+                e.flags.append('unverified_dynamic_exec')
         if name == 'mprotect' and 'PROT_WRITE' in call['args'] and e.succeeded:
             start, length = int(args[0], 0), int(args[1])
             if any(start < a + size and a < start + length for a, size, _ in shared_maps[e.pid]):

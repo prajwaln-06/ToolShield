@@ -202,3 +202,75 @@ async def test_real_stdio_gateway_client(gateway_setup, mutate):
                 doc["signature"] = "00" * 64
                 s.reg._doc_path(body.passport_id).write_text(json.dumps(doc))
             assert (await client.call_tool(tools[0].name, {})).isError is (mutate != "none")
+
+
+def _incidents(reg, pid):
+    path = reg.root / "incidents" / f"{pid}.jsonl"
+    return [json.loads(line) for line in path.read_text("utf-8").splitlines() if line.strip()]
+
+
+async def test_warden_runs_only_after_persisted_suspension_and_cannot_restore(gateway_setup):
+    s = gateway_setup
+    body, artifact = s.issue()
+    pid = body.passport_id
+    seen = []
+
+    def advisor(registry, passport_id, incident):
+        seen.append((registry.read(passport_id).status, incident["evidence_refs"]))
+        return {"summary": "blocked change", "taxonomy": ["uncertainty"], "evidence_refs": incident["evidence_refs"] + ["forged"]}
+
+    s.gateway.advisor = advisor
+    (artifact / "server.py").write_text("changed")  # deterministic denial
+    async with s.gateway:
+        result = await s.gateway.call_tool(pid + "__hello", {})
+        assert result.isError  # denial returned without awaiting advice
+    assert seen and seen[0][0] == "Suspended"
+    rows = _incidents(s.reg, pid)
+    denial = next(r for r in rows if r["kind"] == "gateway_denial")
+    advice = next(r for r in rows if r["kind"] == "warden_advice")
+    assert denial["suspended"] is True and isinstance(denial["detected_to_suspended_us"], int)
+    assert advice["advisory_only"] and advice["status_after_advice"] == "Suspended"
+    assert advice["evidence_refs"] == seen[0][1]  # unknown references are dropped
+    assert s.reg.read(pid).status == "Suspended"
+
+
+async def test_warden_provider_failure_leaves_passport_unusable(gateway_setup):
+    s = gateway_setup
+    body, artifact = s.issue()
+
+    def advisor(*_):
+        raise RuntimeError("provider 504")
+
+    s.gateway.advisor = advisor
+    (artifact / "server.py").write_text("changed")
+    async with s.gateway:
+        assert (await s.gateway.call_tool(body.passport_id + "__hello", {})).isError
+    rows = _incidents(s.reg, body.passport_id)
+    failed = next(r for r in rows if r["kind"] == "warden_advice_failed")
+    assert failed["error_type"] == "RuntimeError" and failed["status_after_advice"] == "Suspended"
+
+
+def test_demo_sandbox_requires_marked_workspace(gateway_setup, tmp_path):
+    from toolshield.passport.gateway_ext import PassportDenied
+    s = gateway_setup
+    with pytest.raises(PassportDenied, match="demo-sandbox"):
+        PassportGateway(s.gateway.workspace, registry=s.reg, key=s.key, demo_sandbox=True)
+    (s.gateway.workspace / ".toolpassport-demo-sandbox").write_text("synthetic")
+    assert PassportGateway(s.gateway.workspace, registry=s.reg, key=s.key, demo_sandbox=True).demo_sandbox
+
+
+def test_provisioned_marker_is_never_promoted_and_cannot_shadow_grants(tmp_path):
+    from toolshield.passport.projection import Projection, ProjectionError
+    host = tmp_path / "host"
+    host.mkdir()
+    (host / "out.txt").write_text("original")
+    proj = Projection(tmp_path / "proj", host, [FileGrant(path="workspace/out.txt", ops=["read", "write"])])
+    proj.materialize()
+    with pytest.raises(ProjectionError):
+        proj.provision("workspace/out.txt", b"x")
+    proj.provision("workspace/.toolpassport-demo-sandbox", b"marker")
+    marker = "workspace/.toolpassport-demo-sandbox"
+    assert [i.vpath for i in proj.plan_promotion().items] == ["workspace/out.txt"]  # marker skipped
+    (proj.workspace / ".toolpassport-demo-sandbox").write_bytes(b"tampered")
+    assert {i.vpath: i.decision for i in proj.plan_promotion().items}[marker] == "held_out_of_scope"
+    assert not (host / ".toolpassport-demo-sandbox").exists()

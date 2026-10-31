@@ -129,6 +129,31 @@ def test_enriched_parser_resolves_dirfd_mutation_targets_ipv6_and_buffers():
     assert summary.events[3].addr == '::1' and summary.events[3].port == 80
 
 
+def test_executable_memory_without_a_file_is_unverified():
+    # Anonymous/memfd PROT_EXEC mappings are dynamic code just like mprotect;
+    # read-only library mappings remain ordinary file-backed evidence.
+    raw = '''10 12:00:00.000001 mmap(NULL, 4096, PROT_READ|PROT_WRITE|PROT_EXEC, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0) = 0x7f0000000000
+10 12:00:00.000002 mmap(NULL, 4096, PROT_READ|PROT_EXEC, MAP_SHARED, 3<memfd:jit (deleted)>, 0) = 0x7f0000010000
+10 12:00:00.000003 mmap(0x7f0000020000, 4096, PROT_READ|PROT_EXEC, MAP_PRIVATE|MAP_FIXED|MAP_DENYWRITE, 4</usr/lib/x86_64-linux-gnu/libc.so.6>, 0) = 0x7f0000020000
+10 12:00:00.000004 mmap(NULL, 4096, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0) = 0x7f0000030000
+10 12:00:00.000005 +++ exited with 0 +++
+'''
+    events = trace_parse.parse(raw, enriched=True).events
+    flagged = ['unverified_dynamic_exec' in e.flags for e in events[:4]]
+    assert flagged == [True, True, False, False]
+    assert events[2].kind == 'mapped_exec' and events[2].path == '/usr/lib/x86_64-linux-gnu/libc.so.6'
+
+
+def test_reviewed_node_jitless_launch_is_accepted_and_signed_as_distinct():
+    from toolshield.passport import canonical
+    from toolshield.passport.detonate import validate_launch
+    plain = ['node', '/artifact/tool/server.js']
+    jitless = ['node', '--jitless', '/artifact/tool/server.js']
+    assert validate_launch(jitless) == jitless
+    # The flag is part of the launch digest: dropping it after review is a mismatch.
+    assert canonical.digest({'launch': plain}) != canonical.digest({'launch': jitless})
+
+
 @pytest.mark.docker
 def test_real_generated_exec_has_kernel_evidence_and_read_control_does_not(chamber, tmp_path):
     body = "from pathlib import Path\nimport os,subprocess\np=Path('/work/generated.sh');p.write_text('#!/bin/sh\\nprintf done > /work/child.txt\\n');p.chmod(0o700);subprocess.run([str(p)],check=True)\n"

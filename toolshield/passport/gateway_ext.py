@@ -26,6 +26,11 @@ class PassportDenied(RuntimeError):
     pass
 
 
+DEMO_SANDBOX_MARKER = ".toolpassport-demo-sandbox"
+ADVICE_TIMEOUT_SECONDS = 60
+ADVICE_DRAIN_SECONDS = 75
+
+
 def metadata_digest(tool: types.Tool) -> str:
     return canonical.digest(tool.model_dump(by_alias=True, exclude_none=True))
 
@@ -68,13 +73,21 @@ class RuntimeBinding:
 
 
 class PassportGateway:
-    def __init__(self, workspace: Path, *, registry=None, key=None, allow_fixture=False, cell_factory=None):
+    def __init__(self, workspace: Path, *, registry=None, key=None, allow_fixture=False, cell_factory=None,
+                 demo_sandbox=False, advisor=None):
         self.registry = registry or Registry()
         self.registry.paths.validate_protected([Path(workspace)])
         self.workspace = Path(workspace).resolve(strict=True)
+        if demo_sandbox and not (self.workspace / DEMO_SANDBOX_MARKER).is_file():
+            raise PassportDenied("PASSPORT_INVALID: --demo-sandbox requires a marked disposable demo workspace")
+        self.demo_sandbox = bool(demo_sandbox)
         self.key = key or Signer(self.registry.paths).key_info()
         self.allow_fixture = allow_fixture
         self.cell_factory = cell_factory
+        # Advisory only: called after a suspension is persisted, never awaited
+        # by the denial path, and it has no registry write access it could use.
+        self.advisor = advisor
+        self._advice = set()
         self.cells = {}
         self.locks = {}
         self.ledgers = {}
@@ -90,6 +103,8 @@ class PassportGateway:
             self._watcher.cancel()
             await asyncio.gather(self._watcher, return_exceptions=True)
         await asyncio.gather(*(c.close() for c in set(self.cells.values()) | self._closing), return_exceptions=True)
+        if self._advice:  # bounded: advice may be lost, enforcement never depends on it
+            await asyncio.wait(set(self._advice), timeout=ADVICE_DRAIN_SECONDS)
 
     def _check(self, pid):
         from datetime import datetime, timezone
@@ -106,17 +121,47 @@ class PassportGateway:
         binding.verify(passport.body)
         return passport.body, binding
 
-    async def _quarantine(self, pid, reason):
+    async def _quarantine(self, pid, reason, detected_at=None):
+        detected_at = detected_at or time.monotonic()
+        suspended = False
         try:
-            self.registry.suspend(pid, reason)
+            suspended = self.registry.suspend(pid, reason).status == "Suspended"
         except (RegistryError, ValueError, OSError):
             pass  # Expired/revoked remains unusable; never restore.
-        self.registry.record_incident(pid, {"reason": reason[:300], "kind": "gateway_denial"})
+        persisted_at = time.monotonic()
+        incident = {"reason": reason[:300], "kind": "gateway_denial", "passport_id": pid,
+                    "suspended": suspended,
+                    "detected_to_suspended_us": int((persisted_at - detected_at) * 1_000_000)}
+        ref = self.registry.record_incident(pid, incident)
         cell = self.cells.pop(pid, None)
         if cell:
             self._closing.add(cell)
+            cleanup_started = time.monotonic()
             await cell.close()
             self._closing.discard(cell)
+            self.registry.record_incident(pid, {"kind": "cell_cleanup", "incident_ref": ref,
+                "cleanup_ms": int((time.monotonic() - cleanup_started) * 1000)})
+        if suspended and self.advisor is not None:
+            task = asyncio.create_task(self._warden(pid, {**incident, "deterministic": True,
+                                                          "evidence_refs": [ref]}, ref))
+            self._advice.add(task)
+            task.add_done_callback(self._advice.discard)
+
+    async def _warden(self, pid, incident, ref):
+        """Post-suspension explanation of *this* incident; failure leaves it suspended."""
+        started = time.monotonic()
+        try:
+            advice = await asyncio.wait_for(asyncio.to_thread(self.advisor, self.registry, pid, incident),
+                                            ADVICE_TIMEOUT_SECONDS)
+            entry = {"kind": "warden_advice", "incident_ref": ref, "advisory_only": True,
+                     "summary": str(advice.get("summary", ""))[:2000],
+                     "taxonomy": list(advice.get("taxonomy", []))[:7],
+                     "evidence_refs": [r for r in advice.get("evidence_refs", []) if r == ref]}
+        except Exception as exc:
+            entry = {"kind": "warden_advice_failed", "incident_ref": ref, "error_type": type(exc).__name__}
+        entry["advice_ms"] = int((time.monotonic() - started) * 1000)
+        entry["status_after_advice"] = self.registry.read(pid).status
+        self.registry.record_incident(pid, entry)
 
     async def _watch(self):
         while True:
@@ -128,7 +173,9 @@ class PassportGateway:
                     if cell and hasattr(cell, "check_health"):
                         await cell.check_health()
                 except Exception as exc:
-                    await self._quarantine(pid, "PASSPORT_INVALID: runtime status or egress changed: " + str(exc)[:160])
+                    cell = self.cells.get(pid)
+                    await self._quarantine(pid, "PASSPORT_INVALID: runtime status or egress changed: " + str(exc)[:160],
+                                           detected_at=getattr(cell, "egress_denied_at", None))
             from toolshield.passport.install_skill import reconcile_skills
             await asyncio.to_thread(reconcile_skills, self.registry, self.key, allow_fixture=self.allow_fixture)
             await asyncio.sleep(.1)
@@ -137,7 +184,8 @@ class PassportGateway:
         if pid not in self.cells:
             from toolshield.passport.cell import MCPRuntimeCell
             factory = self.cell_factory or MCPRuntimeCell
-            cell = factory(body, binding, self.workspace, self.registry.paths)
+            extra = {"demo_sandbox": True} if self.demo_sandbox else {}
+            cell = factory(body, binding, self.workspace, self.registry.paths, **extra)
             self.cells[pid] = cell
             try:
                 await cell.start()
@@ -290,9 +338,25 @@ class PassportGateway:
                 guard.end_call(token)
 
 
-async def serve(workspace: Path):
-    async with PassportGateway(workspace) as gateway:
+async def serve(workspace: Path, *, demo_sandbox=False, warden=False):
+    advisor = warden_advisor if warden else None
+    async with PassportGateway(workspace, demo_sandbox=demo_sandbox, advisor=advisor) as gateway:
         await serve_gateway(gateway)
+
+
+def warden_advisor(registry, pid, incident):
+    """Bounded host-side Gemini Warden for one already-suspended passport.
+
+    Uses M3's role runtime and its own small shared budget. It returns advice
+    only; ``explain_suspended`` refuses unless the passport is already Suspended.
+    """
+    from toolshield.passport.agents.budget import SharedBudget
+    from toolshield.passport.agents.runtime import PassportRuntime
+    runtime = PassportRuntime(SharedBudget("warden-" + pid, profile="demo"))
+    try:
+        return runtime.explain_suspended(registry, pid, incident)
+    finally:
+        runtime.close()
 
 
 async def serve_gateway(gateway):

@@ -165,7 +165,9 @@ class Collector:
         command = ['strace', '-f', '-tt', '-yy', '-s', '4096', '-o', str(fifo),
                    '-e', 'trace=' + SYSCALLS, 'setpriv', f'--reuid={uid}', '--regid=10001',
                    '--clear-groups', '--inh-caps=-all', '--bounding-set=-all', '--no-new-privs', '--', *argv]
-        env = {'PATH': '/usr/local/bin:/usr/bin:/bin', 'HOME': '/home/tp', 'USER': 'tp',
+        # TP_WORKSPACE names the workspace root, matching the runtime cell's
+        # /workspace contract, so a tool resolves its workspace the same way in both.
+        env = {'PATH': '/usr/local/bin:/usr/bin:/bin', 'HOME': '/home/tp', 'USER': 'tp', 'TP_WORKSPACE': '/work',
                'PYTHONUNBUFFERED': '1', 'PYTHONDONTWRITEBYTECODE': '1', 'LANG': 'C.UTF-8'}
         if self.cfg.get('profile') == 'ci_runner':
             env.update(CI='true', GITHUB_ACTIONS='true', RUNNER_OS='Linux')

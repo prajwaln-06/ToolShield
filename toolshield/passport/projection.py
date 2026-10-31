@@ -90,6 +90,22 @@ class Projection:
         self.readable = {g.path for g in grants if "read" in g.ops}
         self.writable = {g.path for g in grants if "write" in g.ops}
         self._baseline: dict[str, str | None] = {}
+        # Exact files written by trusted runtime code (never host data), with
+        # their digest. They are never promoted and are only ignored unchanged.
+        self.provisioned: dict[str, str] = {}
+
+    def provision(self, vpath: str, data: bytes) -> None:
+        """Place one trusted, non-host file into the projection (e.g. the
+        synthetic demo-sandbox marker). Refuses granted or existing paths, so it
+        can never shadow or widen a grant."""
+        if vpath in self.grants or not self.workspace.is_dir():
+            raise ProjectionError("provisioned path must be new and outside the grants")
+        dest = self.workspace / _vrel(vpath)
+        if dest.exists() or _is_link(dest):
+            raise ProjectionError("provisioned path already exists")
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(data)
+        self.provisioned[vpath] = _sha(dest)
 
     @property
     def workspace(self) -> Path:
@@ -145,6 +161,8 @@ class Projection:
             vpath = "workspace/" + p.relative_to(self.workspace).as_posix()
             present.add(vpath)
             new_digest = _sha(p)
+            if self.provisioned.get(vpath) == new_digest:
+                continue  # trusted provisioned file, unchanged: nothing to promote
             if vpath not in self.writable:
                 report.add(PromotionItem(vpath, "held_out_of_scope",
                                          "write to a path without a write grant", new_digest=new_digest))

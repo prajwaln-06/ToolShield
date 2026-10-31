@@ -24,6 +24,10 @@ from toolshield.passport.dockercli import Docker, DockerError
 
 GATE_IP = "10.214.{octet}.2"
 CELL_SUBNET = "10.214.{octet}.0/29"
+# Fixed names of the M1 corpus safety interlock (docs/PASSPORT_DECISIONS.md I-2).
+DEMO_SANDBOX_MARKER = ".toolpassport-demo-sandbox"
+DEMO_HOME_MARKER = ".toolpassport-demo-home"
+DEMO_MARKER_TEXT = b"synthetic ToolPassport demo sandbox marker (no data)\n"
 
 
 @dataclass
@@ -246,9 +250,12 @@ class MCPRuntimeCell:
     internal network. No host credentials, workspace or Docker socket are mounted.
     """
 
-    def __init__(self, body, binding, workspace, paths):
+    def __init__(self, body, binding, workspace, paths, *, demo_sandbox=False):
         import asyncio
         self.body, self.binding, self.paths = body, binding, paths
+        # Operator opt-in for marked disposable demo lanes only: provisions the
+        # two fixed synthetic interlock markers. It grants no file or network.
+        self.demo_sandbox = bool(demo_sandbox)
         self.runtime = RuntimeCell(paths=paths, image_id=body.subject.image_id)
         self.id = "mcp-" + uuid4().hex[:16]
         self.name = f"tp-cell-{self.id}"
@@ -267,6 +274,7 @@ class MCPRuntimeCell:
         self.gate_process = None
         self.gate_task = None
         self.egress_denied = False
+        self.egress_denied_at = None
         self.gate_monitor_error = None
         self.created = {"net": False, "gate": False, "cell": False}
 
@@ -287,6 +295,8 @@ class MCPRuntimeCell:
         from toolshield.passport.detonate import tree_digest
         self.binding.verify(self.body)
         self.projection.materialize()
+        if self.demo_sandbox:
+            self.projection.provision("workspace/" + DEMO_SANDBOX_MARKER, DEMO_MARKER_TEXT)
         self.snapshot = self.root / "artifact"
         shutil.copytree(self.binding.artifact_dir, self.snapshot)
         if tree_digest(self.snapshot)[0] != self.body.subject.artifact_digest:
@@ -319,10 +329,11 @@ class MCPRuntimeCell:
             "--tmpfs", f"/state:rw,nosuid,nodev,size=8m,uid={config.CANDIDATE_UID},gid={config.CANDIDATE_GID}",
             "-v", f"{self.projection.workspace.resolve().as_posix()}:/seed:ro",
             "-v", f"{self.snapshot.resolve().as_posix()}:/artifact:ro",
-            "-e", "HOME=/home/tp", "-e", f"HTTP_PROXY=http://{self.gate_ip}:80",
+            "-e", "HOME=/home/tp", "-e", "TP_WORKSPACE=/workspace", "-e", f"HTTP_PROXY=http://{self.gate_ip}:80",
             "-e", f"HTTPS_PROXY=http://{self.gate_ip}:80", "--workdir", "/workspace",
             "--entrypoint", "/usr/bin/tini", self.body.subject.image_id, "-s", "--", "sh", "-c",
-            'cp -R /seed/. /workspace/ && exec "$@"', "tp", *self.binding.launch]
+            'cp -R /seed/. /workspace/ && ' + (f': > /home/tp/{DEMO_HOME_MARKER} && ' if self.demo_sandbox else '')
+            + 'exec "$@"', "tp", *self.binding.launch]
         self.runtime.docker.check(args, timeout=30, label="MCP cell create")
         self.created["cell"] = True
 
@@ -417,6 +428,8 @@ class MCPRuntimeCell:
                 if line.startswith(b"tp-gate-event "):
                     event = json.loads(line[len(b"tp-gate-event "):])
                     if not event.get("allow", False):
+                        if not self.egress_denied:
+                            self.egress_denied_at = __import__("time").monotonic()
                         self.egress_denied = True
         except Exception as exc:
             self.gate_monitor_error = type(exc).__name__
