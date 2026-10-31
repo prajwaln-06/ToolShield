@@ -165,3 +165,45 @@ clause it serves. Supersede by adding a new entry that names the old one.
   absence for a passing path (SEC-08).
 - No provider call is made by this layer; the live-call layer is unwritten and
   AT-07 stays open.
+
+## 2026-10-31 — D-R2-01. Truthful status labels (round 2, T1)
+
+A code review found the source claiming more than the code does. Mentors and
+judges read code, so the labels are corrected (labels and docstrings only; **no
+behaviour changed** — `git diff` touches docstrings, one serialized field and a
+descriptive constant). Serves SEC-08 and BUILD-07 (never claim more than the
+tests show).
+
+- **Agents (`agents/__init__.py`, `agents/settings.py`).** No role is labelled
+  "implemented" or "live Gemini". `settings.to_json()` now reports every role
+  with `implemented: False` and a `status`: `configured_only` for
+  inspector/analyst/warden (settings and prompts are wired, but **no live model
+  call is made in this build** — the live-call layer is unwritten, AT-07 open),
+  `blocked` for twin/provocateurs (with the existing `blocked_reason`). The
+  constant `IMPLEMENTED_ROLES` is renamed `CONFIGURED_ROLES` for the same
+  reason. **M3** flips these to implemented, with tests, when the agents make
+  real bounded Vertex calls (milestone M3-E).
+- **Egress (`effects.py` docstring).** The gate forwards **HTTP GET/POST only**.
+  `CONNECT` is rejected (405) and CONNECT/HTTPS/SNI/TLS passthrough is **not
+  implemented** in this build; the RUN-11/RUN-12 SNI-validated upstream path is
+  **M4**'s (milestone M4-C), which corrects the docstring when it lands. (The
+  code already denied CONNECT; only the docstring overclaimed.)
+- **Verdict rules (`verdict.py`).** Added `RULE_STATUS`, a labels-only map that
+  does **not** gate behaviour (the gate stays `capabilities.RULE_REQUIREMENTS`
+  plus the existing `presence()` checks): `V-DOWNLOAD-EXEC` and `V-UNPACK` are
+  `capability_gated` (no behavioural correlation yet — they can report capability
+  presence/absence but never fire a hit); `V-STEER`, `V-CLIENT-SWITCH` and
+  `V-OUTPUT-INJECT` are `unavailable` (need the halted supervisor's MCP
+  transcript / Twin attribution and can never fire on the interim backend).
+  **M3** updates these as the correlations land (M3-C/M3-D).
+- **Test (`tests/passport/test_truthful_labels.py`).** Pins all of the above so
+  a later change must update a status deliberately. `test_agent_settings_budget.py`
+  was updated to the honest labels (the renamed constant and `implemented: False`);
+  it previously asserted the overstated `inspector.implemented is True`. **M3**
+  reverts those two assertions when the live agents land.
+- **Heads-up for the team.** M3: flip agent statuses and the four verdict rule
+  statuses as each lands. M4: correct the `effects.py` docstring with the HTTPS
+  path. M2: `docs/PASSPORT_TEST_MATRIX.md` row AGT-04 names the test
+  `test_defaults_use_38_flash_for_implemented_roles`, now renamed to
+  `..._for_configured_roles` — update that one cell (left untouched here to avoid
+  a conflict on a file M2 is actively editing).

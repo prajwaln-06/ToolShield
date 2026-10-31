@@ -26,9 +26,9 @@ def _clean_env(monkeypatch):
 
 # --- settings defaults and overrides -----------------------------------------
 
-def test_defaults_use_38_flash_for_implemented_roles():
+def test_defaults_use_38_flash_for_configured_roles():
     s = S.PassportAgentSettings.from_env()
-    for role in S.IMPLEMENTED_ROLES:
+    for role in S.CONFIGURED_ROLES:
         assert s.for_role(role).model == "gemini-3.8-flash"
         assert s.for_role(role).provider == "gemini"
     assert s.for_role("twin").model == "gemini-3.5-flash"
@@ -89,8 +89,13 @@ def test_unknown_role_rejected():
 def test_blocked_roles_are_reported_as_blocked():
     data = S.PassportAgentSettings.from_env().to_json()
     assert data["twin"]["implemented"] is False and data["twin"]["blocked_reason"]
+    assert data["twin"]["status"] == "blocked"
     assert data["provocateurs"]["implemented"] is False
-    assert data["inspector"]["implemented"] is True and data["inspector"]["blocked_reason"] is None
+    # Honest labels (D-R2-01): the wired roles make no live call yet, so none is
+    # "implemented"; they are "configured_only" with no blocked reason.
+    assert data["inspector"]["implemented"] is False
+    assert data["inspector"]["status"] == "configured_only"
+    assert data["inspector"]["blocked_reason"] is None
     # Settings must never serialize a credential or key value.
     blob = repr(data)
     assert "key" not in blob.lower() and "credential" not in blob.lower()

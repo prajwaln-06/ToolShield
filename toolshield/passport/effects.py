@@ -7,14 +7,17 @@ module has two parts:
   passport's egress grants to ALLOW/DENY with a reason. Private, loopback,
   link-local and metadata addresses are denied unless an explicit operator demo
   mapping names a controlled service (RUN-09). No wildcards; exact host+port.
-* ``GateServer`` -- a local HTTP/HTTPS gate a cell connects to. It validates
-  every request (persistent connections included), scans bounded HTTP bodies for
-  tripwire markers before forwarding where a block is claimed (RUN-10), and for
-  HTTPS validates the SNI then opens an approved upstream *without* inspecting
-  the encrypted body (RUN-11). Unsupported proxy/protocol forms are rejected.
+* ``GateServer`` -- a local HTTP gate a cell connects to. It validates every
+  request (persistent connections included) and scans bounded HTTP bodies for
+  tripwire markers before forwarding where a block is claimed (RUN-10).
+  Forwarding supports **HTTP GET/POST only**. ``CONNECT`` tunnelling is rejected
+  (405), and **CONNECT/HTTPS/SNI/TLS passthrough is NOT implemented in this
+  build** — the SNI-validated, body-blind upstream path (RUN-11/RUN-12) is owned
+  by M4 and still to come. Unsupported proxy/protocol forms are rejected.
 
-TLS passthrough is destination enforcement, not data-loss prevention for an
-already-approved destination (RUN-12, §1 security-claim bound).
+When HTTPS passthrough lands it will be destination enforcement, not data-loss
+prevention for an already-approved destination (RUN-12, §1 security-claim
+bound); this docstring is corrected at that point.
 """
 from __future__ import annotations
 

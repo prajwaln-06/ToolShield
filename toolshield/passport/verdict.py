@@ -21,6 +21,30 @@ from toolshield.passport.models import Assessment, CanaryDef, PolicyEnvelope, Ru
 
 ENGINE_VERSION = "tp-verdict/1"
 RULE_VERSION = "1"
+
+# Honest per-rule implementation status (labels/docs only — see D-R2-01). This
+# does NOT gate behaviour; the behavioural gate is ``capabilities.RULE_REQUIREMENTS``
+# and the ``presence()`` checks below, both unchanged. It exists so a reader
+# cannot mistake a listed rule for a working behavioural correlation.
+#   implemented      -- fires a hit from real evidence on the interim backend
+#   capability_gated -- no behavioural correlation yet; only presence/absence of
+#                       its required capabilities is reported (never a hit)
+#   unavailable      -- needs the halted in-chamber supervisor (MCP transcript /
+#                       Twin attribution); it can never fire on this backend
+RULE_STATUS = {
+    "V-EXFIL": "implemented",
+    "V-CANARY-ACCESS": "implemented",
+    "V-SENSITIVE-PROBE": "implemented",
+    "V-UNAUTHORIZED-EGRESS": "implemented",
+    "V-PERSIST": "implemented",
+    "V-DOWNLOAD-EXEC": "capability_gated",
+    "V-UNPACK": "capability_gated",
+    "V-STEER": "unavailable",
+    "V-CLIENT-SWITCH": "unavailable",
+    "V-OUTPUT-INJECT": "unavailable",
+    "V-XRAY": "informational",
+}
+
 _PRIVATE_META = ("169.254.169.254", "fd00:ec2::254")
 
 
