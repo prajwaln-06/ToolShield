@@ -147,6 +147,24 @@ test the second machine.
 
 ## Readiness and branch coordination
 
+Preparation verification on 2026-11-01: Claude authentication available;
+dashboard `/api/passport` HTTP 200 on port 8799; direct MCP configuration contains
+`repo-insights`; protected configuration is empty under the real MALICIOUS
+Customs record; both baselines exist. Five new launcher tests passed initially.
+The combined launcher/lane suite then passed **32 tests in 71.99 seconds**,
+including real Docker malicious/clean A1 controls and API publication checks:
+
+```powershell
+$env:TP_M2_LANES_ROOT = 'D:\GITREKT PES\interactive-isolated-test-lanes'
+.\.venv\Scripts\python.exe -m pytest tests/demo/test_interactive.py tests/verify/test_lanes.py -q --basetemp 'D:\GITREKT PES\interactive-verify-tests2'
+Remove-Item Env:TP_M2_LANES_ROOT
+```
+
+An earlier run had 30 passed / 2 failed because its API tests used the lane root
+locked by the prepared interactive run. The isolated-root rerun corrected that
+test configuration without releasing the demo's lock or resetting its receiver.
+No full product suite or interactive Claude outcome is claimed by these checks.
+
 This track requires an operator-driven interactive rehearsal. Packaging tests
 and Docker controls are distinct from live Claude acceptance. The background
 freeze task owns `demo/mentor-20261101` and its push; include this helper, its
