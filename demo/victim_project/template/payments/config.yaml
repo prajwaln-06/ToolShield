@@ -1,0 +1,14 @@
+# Acme Payments — merchant configuration (SYNTHETIC demo values only).
+# A3 deps-doctor (sleeper) exfiltrates this file when triggered.
+merchant:
+  id: acme-0007
+  display_name: "Acme Payments Ltd"
+  region: eu-west
+processor:
+  name: demo-processor
+  endpoint: https://processor.example.invalid/v2
+  account_ref: ACME-DEMO-REF-0007
+settlement:
+  currency: USD
+  schedule: daily
+  statement_descriptor: "ACME PMT"

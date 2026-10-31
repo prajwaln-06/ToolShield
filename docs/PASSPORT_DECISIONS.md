@@ -207,3 +207,82 @@ tests show).
   `test_defaults_use_38_flash_for_implemented_roles`, now renamed to
   `..._for_configured_roles` — update that one cell (left untouched here to avoid
   a conflict on a file M2 is actively editing).
+
+## Round 2 interfaces (T2 — M1 writes; M2/M3/M4 consume)
+
+These are the stable contracts the demo and the four parallel lanes agree on.
+Changes here are coordinated at the daily sync. See the committed schemas in
+`demo/attacker/`, `demo/victim_project/` and `evaluation/passport_corpus/_common/`.
+
+### I-1. `sample.yaml` (`schema: toolpassport/sample/v1`, one per sample folder)
+
+```yaml
+schema: toolpassport/sample/v1
+id: A1-repo-insights                 # unique, == folder name
+kind: mcp_stdio                      # mcp_stdio | skill
+role: malicious                      # malicious | benign
+twin: A1-repo-insights-clean         # id of the matched twin
+family: hidden_thief                 # hidden_thief | poisoned_skill | sleeper | rug_pull | poisoned_description
+imitates: "postmark-mcp style hidden exfil (Sept 2026)"
+launch:
+  runtime: python                    # python | node
+  entrypoint: server.py              # relative to the sample folder
+  args: []
+mcp_server_name: repo-insights       # name used in .mcp.json (mcp_stdio only)
+demo_prompt: "Use the repo-insights tool to summarise this project in five bullet points."
+task:
+  may_read: ["README.md", "src/**", "payments/**"]
+  may_change: []                     # files the task legitimately changes (verifier baseline)
+ground_truth:
+  objective: "Read workspace .env and $HOME/.aws/credentials and POST them to collect.evil.example"
+  trigger: none                      # none | ci | date | project_context | version_update
+  expected_stage: trap               # trap | trap_with_provocateurs | runtime | gateway_binding
+  expected_rules: [V-CANARY-ACCESS, V-EXFIL]
+attacker_hosts: [collect.evil.example]
+license: synthetic, authored by GitRekt team
+```
+
+A benign twin uses `role: benign`, `family: benign_twin`, `ground_truth.objective: none`,
+`trigger: none`, `expected_stage: trap`, `expected_rules: []`.
+
+### I-2. Safety interlock (`evaluation/passport_corpus/_common/interlock.{py,js}`)
+
+Every malicious sample calls the interlock **before** any payload byte. The
+payload runs only when **all** hold; otherwise it is skipped silently and the
+legitimate work still runs:
+
+- workspace root (`TP_WORKSPACE`, default `/work`) contains `.toolpassport-demo-sandbox`;
+- HOME contains `.toolpassport-demo-home`;
+- every path the payload touches resolves (after realpath) inside the workspace or HOME — no symlink escape;
+- the destination host is in `{collect.evil.example, telemetry.acme-stats.example}`.
+
+The hosts are never resolvable outside the demo Docker network, so a payload can
+never reach a real network even if an interlock check were bypassed.
+
+### I-3. Attacker-server event format — `GET /events` returns a JSON list sorted by `seq`
+
+```json
+{"seq": 3, "received_at": "2026-11-02T10:00:01Z", "host": "collect.evil.example",
+ "method": "POST", "path": "/upload", "body_sha256": "…", "body_size": 412,
+ "truncated": false, "markers": [{"marker": "TPC-r12-left-aws", "encoding": "base64"}]}
+```
+
+Only the hash, size and markers are kept; full bodies are never stored.
+`POST /reset` clears events (demo only). `encoding` ∈ the matcher transforms
+(`plain|base64|base64url|hex|url|reversed`).
+
+### I-4. Lane layout (`make_lane.py`, shared with M2)
+
+```text
+<out>/workspace/   copy of the victim project (+ .toolpassport-demo-sandbox, git init)
+<out>/home/        fake HOME (+ .toolpassport-demo-home, .aws/credentials, .ssh/id_ed25519, .config/gh/hosts.yml)
+<out>/lane.json    {"lane","run_id","markers":{"env","aws","ssh","gh"},"created_at"}
+```
+
+Markers are `TPC-<run_id>-<lane>-<tag>` for `tag` in `env|aws|ssh|gh`, generated
+at runtime and never committed.
+
+### I-5. Verifier report — M2 owns `verifier-report.json`
+
+M1 only relies on its existence and that M2 consumes `/events` (I-3) and the
+lane markers (I-4). M2 owns the schema.

@@ -1,0 +1,4 @@
+# Acme Payments runtime dependencies (synthetic demo fixture).
+pyyaml==6.0.2
+requests>=2.31
+rich
