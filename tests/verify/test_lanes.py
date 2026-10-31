@@ -324,6 +324,16 @@ def owned_attacker(monkeypatch):
         assert inspected.returncode == 0
 
 
+def owned_lanes_root(rid):
+    """A lanes root owned by one arena test: its own arena lock, outside the repo.
+
+    The arena lock is per lanes root; sharing the operator's tp-lanes root made
+    these tests fail whenever a real (e.g. interactive) arena held the lock.
+    """
+    root = runner.LANES_ROOT.parent / "tp-lanes-tests" / rid
+    root.mkdir(parents=True, exist_ok=False)
+    return root
+
 def test_lane_endpoint_defaults_and_validation(monkeypatch):
     monkeypatch.delenv("TP_ATTACKER_PORT", raising=False)
     monkeypatch.delenv("TP_DEMO_LEFT_NETWORK", raising=False)
@@ -371,7 +381,7 @@ def test_real_publish_api_complete(tmp_path, monkeypatch, owned_attacker):
     from toolshield.passport.api import router
     import uuid
     rid = "m2api" + uuid.uuid4().hex[:12]
-    args = argparse.Namespace(attack="A1", run_id=rid, lanes_root=runner.LANES_ROOT, control=True, twin=False, m1_live_window=False)
+    args = argparse.Namespace(attack="A1", run_id=rid, lanes_root=owned_lanes_root(rid), control=True, twin=False, m1_live_window=False)
     result = arena.run(args)
     assert all(l["state"] == "completed" for l in result["lanes"].values()), result
     app = FastAPI()
@@ -391,7 +401,7 @@ def test_real_api_missing_passport_remains_incomplete(tmp_path, monkeypatch, own
     monkeypatch.setenv("TOOLPASSPORT_HOME", str(tmp_path / "operator"))
     monkeypatch.setattr(runner.prep, "STATE", tmp_path / "absent-passports.json")
     rid = "m2blocked" + uuid.uuid4().hex[:10]
-    args = argparse.Namespace(attack="A1", run_id=rid, lanes_root=runner.LANES_ROOT, control=True, twin=False, m1_live_window=False)
+    args = argparse.Namespace(attack="A1", run_id=rid, lanes_root=owned_lanes_root(rid), control=True, twin=False, m1_live_window=False)
     result = arena.run(args)
     assert result["lanes"]["left"]["state"] == "completed", result
     assert result["lanes"]["right"]["state"] == "blocked", result
