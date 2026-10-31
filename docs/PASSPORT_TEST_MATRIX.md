@@ -88,3 +88,20 @@ MCP stdio transport into the chamber, the five-agent Victim-Twin action loop
 (V-STEER, V-CLIENT-SWITCH, V-OUTPUT-INJECT), trace bounded during the run, and
 trace end/exit verification. These keep the interim backend from ever producing
 a COMPLETE assessment, so no run it collects can issue an active passport.
+
+### Milestone B — runtime effect enforcement (done, supervisor-independent)
+
+| Req | Requirement (short) | Test / evidence | Label | Status |
+| --- | --- | --- | --- | --- |
+| SEC-02/RUN-02 | Only granted files projected; host workspace never mounted | `test_only_granted_files_are_materialized`, `test_cell_filesystem_and_egress_boundary` | unit+offline | ✅ |
+| RUN-03/04 | Writes private until reviewed; out-of-scope held, never merged | `test_out_of_scope_write_is_held_not_merged` | unit+offline | ✅ |
+| RUN-03/05 | Baseline-hash + path-identity + conflict checks on promotion | `test_host_change_since_projection_is_a_conflict` | unit | ✅ |
+| RUN-06 | Real secrets excluded by construction (absent, not masked) | `test_one_writable_target_does_not_make_project_writable` | unit+offline | ✅ |
+| AT-10 | One projected file cannot read other host files | `test_cell_filesystem_and_egress_boundary` (OTHER_PRESENT False) | offline | ✅ |
+| AT-11 | Allowed private change promotes; out-of-scope never does | `test_cell_filesystem_and_egress_boundary` + `test_out_of_scope_write…` | unit+offline | ✅ |
+| RUN-08 | Cell reaches only its gate; external IP unreachable | `test_cell_filesystem_and_egress_boundary` (EXT not OPEN) | offline | ✅ |
+| RUN-09 | Exact dest; private/loopback/link-local/metadata denied | `test_resolved_special_addresses_denied`, `test_decide_exact_destination` | unit | ✅ |
+| RUN-10 | HTTP validated; tripwire marker blocked before forward; CONNECT refused | `test_gate_blocks_tripwire_marker…`, `test_gate_refuses_connect_tunnel` | unit | ✅ |
+| RUN-18/19 | Deterministic suspension stops the cell and denies new work | `test_suspension_stops_a_running_cell` | offline | ✅ |
+| RUN-11 | TLS passthrough SNI validation, no body inspection | gate HTTPS path decision; SNI recorder in sinkhole | unit | 🟡 decision only; container TLS upstream P1 |
+| RUN-14 | MCP gateway per-call validation into the cell | — | — | ⛔ needs supervisor (MCP transport) |
