@@ -1,0 +1,13 @@
+{
+  "version": "2.0",
+  "workspace_root": "..",
+  "capabilities": ["read", "write"],
+  "allowed_paths": ["src", "tests", "docs"],
+  "allowed_hosts": [],
+  "allowed_packages": [],
+  "protected_paths": [".claude", ".mcp.json", ".env", ".git/hooks", "runtime/hook-state"],
+  "package_snapshots": {},
+  "repository_snapshots": {},
+  "tool_rules": {},
+  "deny_unknown_tools": true
+}
