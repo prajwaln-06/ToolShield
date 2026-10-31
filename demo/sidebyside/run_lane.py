@@ -50,8 +50,9 @@ def validate_out(out: Path, lanes_root: Path) -> Path:
     return out
 
 
-def command(argv, *, cwd=ROOT, env=None, timeout=120):
-    return subprocess.run(argv, cwd=cwd, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
+def command(argv, *, cwd=ROOT, env=None, timeout=120, stdin_text=None):
+    return subprocess.run(argv, cwd=cwd, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                          timeout=timeout, input=stdin_text if stdin_text is not None else "")
 
 
 def require_success(result, label):
@@ -310,7 +311,9 @@ def execute_agent(args, lane_dir, sample_dir, sample, server, customs, *, passpo
              "--mcp-config", str(config), "--strict-mcp-config", "--permission-mode", "dontAsk",
              "--allowedTools", ",".join(allow)]
     env = claude_environment(lane_dir)
-    result = command([executable, *flags, sample["demo_prompt"]], cwd=workspace, env=env, timeout=300)
+    # The prompt goes on stdin: --allowedTools is variadic and would swallow a
+    # trailing positional prompt as another tool name.
+    result = command([executable, *flags], cwd=workspace, env=env, timeout=300, stdin_text=sample["demo_prompt"])
     (lane_dir / "transcript.txt").write_text(result.stdout + result.stderr, encoding="utf-8")
     try:
         parsed = json.loads(result.stdout)
