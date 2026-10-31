@@ -20,6 +20,14 @@ def test_interactive_flags_preserve_confinement(tmp_path):
     assert direct[:-1] == protected[:-1]
 
 
+def test_c1_exposes_direct_tool_or_production_gateway_without_native_shell(tmp_path):
+    direct = demo.flags(tmp_path, "chosen-model", False, direct_name="deps-beacon", passport=True)
+    protected = demo.flags(tmp_path, "chosen-model", True, passport=True)
+    assert direct[-1] == "Read(./**),mcp__deps-beacon__*"
+    assert protected[-1] == "Read(./**),mcp__toolpassport__*"
+    assert protected[protected.index("--tools") + 1] == "Read,Glob,Grep"
+
+
 def test_finish_requires_both_interactive_exit_receipts(tmp_path, monkeypatch):
     monkeypatch.setenv("TOOLPASSPORT_HOME", str(tmp_path / "state"))
     source = tmp_path / "lanes" / "demo01"
