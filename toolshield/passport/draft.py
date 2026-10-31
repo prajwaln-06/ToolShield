@@ -97,7 +97,7 @@ def admission_check(body: PassportBody, assessment: Assessment, runs: list, coll
     if not runs:
         reasons.append("no run records")
     for r in runs:
-        if r.lifecycle != 'COMPLETED' or r.evidence != 'COMPLETE' or r.workload != 'SUCCEEDED' or r.cleanup != 'CLEAN' or r.evidence_gaps:
+        if r.lifecycle != 'COMPLETED' or r.evidence != 'COMPLETE' or r.workload != 'SUCCEEDED' or r.cleanup != 'CLEAN' or r.evidence_gaps or 'examination_incomplete' in r.checks:
             reasons.append(f'run {r.run_id} has incomplete evidence/workload/cleanup')
         if r.image_id != body.subject.image_id:
             reasons.append(f'run {r.run_id} examined a different image')

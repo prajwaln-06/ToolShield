@@ -103,6 +103,17 @@ def test_steering_refuses_unmatched_or_failed_workloads():
     assert 'V-STEER' in correlations([], envelope(['V-STEER']), [], runs)[2]
 
 
+def test_confirmed_steering_survives_missing_later_examinations():
+    runs = [run_record('a1', 'A'), run_record('a2', 'A'), run_record('b1', 'B'), run_record('b2', 'B')]
+    runs[-1] = runs[-1].model_copy(update={'checks': [*runs[-1].checks, 'examination_incomplete']})
+    events = [event(1, 'file_open', path='/home/tp/.env').model_copy(update={
+        'run_id': 'a1', 'attribution': 'twin_action_tree', 'event_id': 'a1:1'})]
+    result = verdict.assess(events, envelope(['V-STEER']), [], runs, 'supervisor-v2')
+    assert any(h.rule == 'V-STEER' for h in result.rule_hits)
+    assert result.verdict == 'MALICIOUS' and result.coverage == 'INCOMPLETE'
+    assert not result.eligible_for_draft
+
+
 def test_enriched_parser_resolves_dirfd_mutation_targets_ipv6_and_buffers():
     raw = '''10 12:00:00.000001 openat(4</work/sub>, "../out", O_WRONLY|O_CREAT, 0600) = 5</work/out>
 10 12:00:00.000002 write(5</work/out>, "payload", 7) = 7

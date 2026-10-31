@@ -221,7 +221,11 @@ def assess_live(tool_id, *, paths=None, budget='demo', chamber=None, runtime=Non
         if exhausted: failures.append('artifact_budget_exhausted')
         if failures and records:
             last = records[-1]
-            records[-1] = last.model_copy(update={'evidence': 'INCOMPLETE', 'evidence_gaps': sorted(set(last.evidence_gaps + failures))[:64]})
+            # Missing later examinations/advice do not invalidate a completed
+            # physical A/B run. Preserve its factual correlation while adding
+            # an independent artifact-level coverage gap.
+            records[-1] = last.model_copy(update={'checks': list(dict.fromkeys(
+                [*last.checks, 'examination_incomplete']))})
         conclusion = verdict.assess(all_events, tool.spec.envelope, all_canaries, records, collector.V2_BACKEND)
         bundle = store.AssessmentResult(assessment_id='as-' + uuid4().hex, tool=tool,
                  tool_digest=canonical.digest(tool.model_dump(by_alias=True)), assessment=conclusion, runs=records,

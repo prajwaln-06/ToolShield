@@ -171,6 +171,8 @@ def assess(events: list[TraceEvent], envelope: PolicyEnvelope, canaries: list[Ca
     if not runs:
         gaps.append('no_execution_runs')
     for r in runs:
+        if 'examination_incomplete' in r.checks:
+            gaps.append(f'examination_incomplete:{r.run_id}')
         if r.lifecycle != 'COMPLETED' or r.cleanup != 'CLEAN':
             gaps.append(f'run_not_final:{r.run_id}')
         if r.artifact_digest != (runs[0].artifact_digest if runs else ''):
