@@ -18,6 +18,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from demo.sidebyside import prepare_passports as prep
 
+VENV_PYTHON = r".\.venv\Scripts\python.exe"
+
 
 def entry(paths, sample_id, record):
     from toolshield.passport import draft
@@ -28,7 +30,13 @@ def entry(paths, sample_id, record):
         raise ValueError(f"{pid}: stored draft digest differs from the preparation record")
     binding = json.loads((paths.registry / "bindings" / f"{pid}.json").read_text("utf-8"))
     status = prep.refresh(dict(record)).get("status")
-    lines = [f"## {sample_id} — `{pid}`", "",
+    _, sample = prep.load_sample(sample_id)
+    truth = sample.get("ground_truth", {})
+    note = (f"- **Ground truth (synthetic corpus): {sample.get('role')}**, family `{sample.get('family')}`"
+            + (f"; trigger `{truth.get('trigger')}`, expected stage `{truth.get('expected_stage')}`."
+               " Admission saw only the lab context; approving it exists to demonstrate runtime containment."
+               if sample.get("role") == "malicious" else "."))
+    lines = [f"## {sample_id} — `{pid}`", "", note,
              f"- Approval status: **{status}**" + (" (not yet approved)" if status == "awaiting_human_approval" else ""),
              f"- Tool ID: `{record['tool_id']}`; assessment: `{record['assessment_id']}` ({backend}, {len(runs)} runs, "
              f"modes {sorted({r.execution_mode for r in runs})})",
@@ -47,7 +55,7 @@ def entry(paths, sample_id, record):
     lines.append("- Egress grants: " + (", ".join(f"`{g.scheme}://{g.host}:{g.port}`" for g in body.egress_grants) or "none"))
     lines += [f"- Issued / expires: `{body.issued_at}` / `{body.expires_at}`; signing key `{body.key_id}`",
               f"- Full draft digest: `{digest}`", "", "Run only after reviewing the above:", "", "```powershell",
-              prep.approval_command(pid, digest), "```", ""]
+              prep.approval_command(pid, digest).replace("python -m", VENV_PYTHON + " -m", 1), "```", ""]
     return lines
 
 
@@ -62,6 +70,9 @@ def main(argv=None):
            f"Generated {datetime.now(timezone.utc).isoformat()} from registry `{paths.registry}`.",
            "This file is a review aid. It does not approve anything: a passport becomes Active only when a",
            "human runs the printed command, which re-verifies the raw evidence and signs the exact digest.", "",
+           "Run each command in PowerShell from the repository root, against this registry:", "", "```powershell",
+           f"cd {ROOT}", f"$env:TOOLPASSPORT_HOME = '{paths.home}'", "```",
+           "", f"(`python` below is the repository venv: `{VENV_PYTHON}`.)", "",
            "Refused / not admissible (no draft can exist):", ""]
     for sid, record in records.items():
         if sid.startswith("_") or record.get("draft_passport_id"):
