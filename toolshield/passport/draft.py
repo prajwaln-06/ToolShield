@@ -97,6 +97,12 @@ def admission_check(body: PassportBody, assessment: Assessment, runs: list, coll
     if not runs:
         reasons.append("no run records")
     for r in runs:
+        if r.lifecycle != 'COMPLETED' or r.evidence != 'COMPLETE' or r.workload != 'SUCCEEDED' or r.cleanup != 'CLEAN' or r.evidence_gaps:
+            reasons.append(f'run {r.run_id} has incomplete evidence/workload/cleanup')
+        if r.image_id != body.subject.image_id:
+            reasons.append(f'run {r.run_id} examined a different image')
+        if r.manifest_digest not in body.evidence_manifest_digests:
+            reasons.append(f'run {r.run_id} evidence manifest is not bound to the draft')
         if r.origin != "sealed":
             reasons.append(f"run {r.run_id} is a {r.origin}, not a sealed artifact run")
         if r.execution_mode not in REAL_EXECUTION_MODES:

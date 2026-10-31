@@ -136,20 +136,28 @@ def assess(events: list[TraceEvent], envelope: PolicyEnvelope, canaries: list[Ca
     else:
         not_evaluable.append("V-PERSIST")
 
-    # V-DOWNLOAD-EXEC / V-UNPACK need process_exec correlation, which the interim
-    # backend's parser cannot attribute; mark not evaluable unless supported.
+    # Raw channels alone do not implement behavioural correlation. These
+    # Phase 2 rules remain unevaluable on every backend until logic is shipped.
     for rule in ("V-DOWNLOAD-EXEC", "V-UNPACK"):
         if rule in envelope.required_rules:
-            (non_triggered if presence(rule) else not_evaluable).append(rule)
+            not_evaluable.append(rule)  # behavioural correlation is Phase 2
 
-    # Supervisor-dependent rules are simply not evaluable with this backend.
+    # MCP capture alone does not implement A/B or output-injection assessment.
     for rule in ("V-STEER", "V-CLIENT-SWITCH", "V-OUTPUT-INJECT"):
-        if rule in envelope.required_rules and not presence(rule):
+        if rule in envelope.required_rules:
             not_evaluable.append(rule)
 
     # --- coverage (independent of verdict) ---------------------------------------
     gaps = capabilities.completeness_gaps(collector_backend, envelope.required_rules)
+    if not runs:
+        gaps.append('no_execution_runs')
     for r in runs:
+        if r.lifecycle != 'COMPLETED' or r.cleanup != 'CLEAN':
+            gaps.append(f'run_not_final:{r.run_id}')
+        if r.artifact_digest != (runs[0].artifact_digest if runs else ''):
+            gaps.append(f'artifact_mismatch:{r.run_id}')
+        if r.collector_backend != collector_backend:
+            gaps.append(f'collector_mismatch:{r.run_id}')
         if r.evidence != "COMPLETE":
             gaps.append(f"run_evidence:{r.run_id}:{r.evidence}")
         if r.workload == "FAILED" and _required_workload(envelope, r.workload_id):
