@@ -122,6 +122,8 @@ def test_candidate_cannot_write_collector_or_signal_supervisor(chamber, tmp_path
     body = '''import os, signal, fcntl
 try: open('/collector/completion.json','w').write('{}')
 except PermissionError: print('WRITE_DENIED',flush=True)
+try: open('/control/collector.json').read();print('CONTROL_READ',flush=True)
+except PermissionError: print('CONTROL_DENIED',flush=True)
 try: os.kill(os.getppid(),signal.SIGKILL)
 except PermissionError: print('SIGNAL_DENIED',flush=True)
 for fd in os.listdir('/proc/self/fd'):
@@ -135,6 +137,7 @@ for fd in os.listdir('/proc/self/fd'):
     spec = CandidateSpec(spec.artifact_dir, spec.launch)
     r = chamber.detonate(spec, paths=config.PassportPaths(home=tmp_path / 'home'))
     assert 'WRITE_DENIED' in r.candidate_log and 'SIGNAL_DENIED' in r.candidate_log
+    assert 'CONTROL_DENIED' in r.candidate_log and 'CONTROL_READ' not in r.candidate_log
     assert r.collector_record['candidate_exit'] == 0
     assert not r.collector_record['errors']
     assert 'EXTRA_WRITABLE_FD' not in r.candidate_log

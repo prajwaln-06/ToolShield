@@ -72,8 +72,9 @@ it never silently runs offline. Skills and non-dev-laptop profiles refuse.
 ## Collector boundary and evidence
 
 The trusted image now includes `chamber/supervisor/collect.py` and `action.py`.
-The host prepares one read-only `/control/collector.json` per run. Neither that
-file nor the root-owned `/collector` volume is candidate writable. Candidate
+The host prepares one read-only `/control/collector.json` per run behind a
+root-only mode-0700 tmpfs directory; the candidate cannot read the test plan.
+Neither that file nor the root-owned `/collector` volume is candidate writable. Candidate
 code is still a copied, hash-checked read-only `/artifact` mount.
 
 The trusted supervisor has only the chamber capabilities required for setup,

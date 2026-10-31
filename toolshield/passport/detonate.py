@@ -616,7 +616,8 @@ class Chamber:
             args = args[:end] + ['-s', '--', 'python', '-I', '/opt/tp/supervisor/collect.py', '/control/collector.json']
             image_index = args.index(result.image_id)
             args[image_index:image_index] = ['--cap-add', 'KILL', '--cap-add', 'CHOWN',
-                                           '--cap-add', 'FOWNER', '--cap-add', 'DAC_OVERRIDE', '-v',
+                                           '--cap-add', 'FOWNER', '--cap-add', 'DAC_OVERRIDE',
+                                           '--tmpfs', '/control:rw,nosuid,nodev,noexec,size=1m,mode=0700', '-v',
                                            f'{cfg_path.resolve().as_posix()}:/control/collector.json:ro']
         # Record the candidate as soon as Docker writes its cidfile.
         stop = threading.Event()
