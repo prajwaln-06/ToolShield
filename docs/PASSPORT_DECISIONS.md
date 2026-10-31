@@ -311,3 +311,23 @@ sleeper stays dormant during assessment as designed. The exact trigger string is
 Serves SEC-08/BUILD-07 (state limitations; never overclaim) and the round-2 demo
 design (a sleeper that is honestly caught at runtime, not pretended-caught at
 admission).
+
+## 2026-10-31 — D-R2-03. Egress HTTPS label follows M4's tested passthrough (supersedes D-R2-01 egress point)
+
+When D-R2-01 (T1) was written, the egress gate forwarded HTTP GET/POST only and
+`effects.py` was labelled accordingly ("CONNECT/HTTPS not implemented"). M4's
+`r2/m4-runtime` has since landed tested CONNECT/SNI passthrough: for an HTTPS
+grant the gate validates a complete, bounded ClientHello/SNI against the exact
+destination and opens the upstream **without inspecting the encrypted payload**
+(destination enforcement only, RUN-11/RUN-12); fragmented records are supported,
+and missing SNI / ECH / ambiguous framing / authority mismatch fail closed.
+
+- **On merge** (M4 first, then M1), `effects.py` is kept as M4's file; the
+  earlier "HTTP only / not implemented" docstring from the T1 patch is **not**
+  reintroduced (per M4's integrator note).
+- `tests/passport/test_truthful_labels.py` now asserts the docstring states
+  HTTPS is enforced by destination only and the encrypted contents are not
+  inspected, instead of the old "HTTP only" check.
+
+This supersedes the egress bullet of D-R2-01 only; the agent-role and verdict
+rule labels from D-R2-01 stand until M3 flips them.

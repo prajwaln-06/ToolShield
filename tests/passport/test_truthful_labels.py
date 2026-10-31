@@ -35,13 +35,17 @@ def test_agents_docstring_does_not_claim_live_gemini():
 
 # --- egress docstring ---------------------------------------------------------
 
-def test_effects_docstring_is_http_only_and_disclaims_https():
+def test_effects_docstring_describes_https_destination_enforcement_only():
+    # After M4 landed tested CONNECT/SNI passthrough (D-R2-03), the honest label
+    # is that HTTPS is enforced by destination only and the encrypted payload is
+    # never inspected — NOT that HTTPS is unimplemented.
     doc = effects.__doc__ or ""
-    assert "HTTP GET/POST only" in doc
-    assert "is NOT implemented" in doc
-    # The removed overclaim must not come back: no claim that the gate validates
-    # the SNI and opens an approved HTTPS upstream.
-    assert "validates the SNI then opens an approved upstream" not in doc
+    assert "validates the SNI" in doc
+    assert "without* inspecting" in doc or "inspecting\n  the encrypted body" in doc
+    assert "destination enforcement" in doc
+    # The interim-build "HTTP only / not implemented" disclaimer must not return.
+    assert "HTTP GET/POST only" not in doc
+    assert "is NOT implemented" not in doc
 
 
 # --- verdict rule statuses ----------------------------------------------------

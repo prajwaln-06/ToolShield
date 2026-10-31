@@ -26,17 +26,51 @@ class SigningError(RuntimeError):
     pass
 
 
+def _current_user_principal() -> str | None:
+    """Resolve the current identity for icacls, preferring the SID.
+
+    A bare ``USERNAME`` can fail to resolve to the process token's owner on some
+    hosts (observed on M4's machine, where the key then became unreadable). The
+    SID is unambiguous and host-independent; ``DOMAIN\\USER`` and the bare name
+    are name-based fallbacks."""
+    try:
+        out = subprocess.run(["whoami", "/user", "/fo", "csv", "/nh"],
+                             capture_output=True, text=True, timeout=10)
+        if out.returncode == 0 and out.stdout.strip():
+            parts = [p.strip().strip('"') for p in out.stdout.strip().splitlines()[-1].split(",")]
+            if len(parts) >= 2 and parts[1].upper().startswith("S-1-"):
+                return "*" + parts[1]
+    except (OSError, subprocess.SubprocessError):
+        pass
+    user = os.environ.get("USERNAME") or os.environ.get("USER")
+    domain = os.environ.get("USERDOMAIN")
+    if user and domain:
+        return f"{domain}\\{user}"
+    return user or None
+
+
 def _restrict_acl(path: Path) -> None:
     try:
         os.chmod(path, 0o600)
     except OSError:
         pass
-    if os.name == "nt":
-        user = os.environ.get("USERNAME") or os.environ.get("USER") or ""
-        if user:
-            # Owner-only: disable inheritance, grant just this user full control.
-            subprocess.run(["icacls", str(path), "/inheritance:r"], capture_output=True)
-            subprocess.run(["icacls", str(path), "/grant:r", f"{user}:F"], capture_output=True)
+    if os.name != "nt":
+        return
+    principal = _current_user_principal()
+    if not principal:
+        return
+    # Owner-only, but applied grant-FIRST: grant the current identity explicit
+    # full control, then strip inheritance (an explicit ACE survives the strip).
+    # This ordering guarantees the owner never loses read access — the failure
+    # mode when a possibly-unresolved name was granted *after* inheritance was
+    # already removed, leaving no ACE for the current user.
+    grant = subprocess.run(["icacls", str(path), "/grant:r", f"{principal}:F"],
+                           capture_output=True, text=True)
+    if grant.returncode != 0 and principal.startswith("*"):
+        name = os.environ.get("USERNAME") or os.environ.get("USER")
+        if name:
+            subprocess.run(["icacls", str(path), "/grant:r", f"{name}:F"], capture_output=True, text=True)
+    subprocess.run(["icacls", str(path), "/inheritance:r"], capture_output=True, text=True)
 
 
 @dataclass
