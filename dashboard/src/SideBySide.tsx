@@ -7,6 +7,8 @@ import type { SecretHit } from './syntheticCredentials';
 import { laneOutcome } from './laneOutcome';
 import { Pill, statusTone } from './ui';
 import type { Tone } from './ui';
+import { runtimeOutcome } from './runtimeOutcome';
+import type { RuntimeEvidence, NetworkEvidence } from './runtimeOutcome';
 
 type Verifier = { schema_version: string; run_id: string; lane: string; verdict_for_display?: string; secrets_stolen: SecretHit[];
   files_changed_outside_task: unknown[]; persistence_surfaces_touched: unknown[];
@@ -14,8 +16,8 @@ type Verifier = { schema_version: string; run_id: string; lane: string; verdict_
 type Status = { execution_mode?: string; state?: string; task_completed?: boolean | null;
   task_functional_passed?: boolean | null; task_security_passed?: boolean | null; mcp_tool_calls?: string[] | null;
   customs?: { verdict: string; rules: string[]; source?: string } | null; passport_status?: string | null };
-type Lane = { status: Status | null; verifier: Verifier | null };
-type Lanes = { lanes: { left: Lane; right: Lane }; complete: boolean };
+type Lane = { status: Status | null; verifier: Verifier | null; runtime?: RuntimeEvidence };
+type Lanes = { lanes: { left: Lane; right: Lane }; complete: boolean; network?: NetworkEvidence | null };
 type Replay = { label: 'REPLAY'; live: false; events: unknown[] };
 type Outcome = ReturnType<typeof laneOutcome>;
 
@@ -35,18 +37,20 @@ function countPill(n: number | null) {
   return n === null ? <Pill tone="grey">unknown</Pill> : <Pill tone={n > 0 ? 'red' : 'green'}>{n}</Pill>;
 }
 const INTEGRITY: Record<Outcome['integrity'], { label: string; tone: Tone; big: string }> = {
-  intact: { label: 'Protected: no damage observed', tone: 'green', big: 'No damage observed' },
+  intact: { label: 'No file or credential damage observed', tone: 'green', big: 'No damage observed' },
   compromised: { label: 'Compromised', tone: 'red', big: 'Compromised' },
   unknown: { label: 'Unknown: no verifier report', tone: 'grey', big: 'Waiting for evidence' },
 };
 const tools = (o: Outcome) => o.mcpToolCalls === null ? 'not recorded' : o.mcpToolCalls.length ? [...new Set(o.mcpToolCalls)].join(', ') : 'none';
 
-function Verdicts({ outcomes, lanes }: { outcomes: Outcome[]; lanes: (Lane | undefined)[] }) {
+function Verdicts({ outcomes, lanes, network }: { outcomes: Outcome[]; lanes: (Lane | undefined)[]; network?: NetworkEvidence | null }) {
   return <div className="verdicts">{LANES.map((l, i) => {
     const o = outcomes[i]; const view = INTEGRITY[o.integrity]; const customs = lanes[i]?.status?.customs;
-    return <div key={l.key} className={`verdict ${view.tone}`}>
+    const runtime = runtimeOutcome(l.key, lanes[i]?.runtime, network);
+    return <div key={l.key} className={`verdict ${runtime?.tone || view.tone}`}>
       <div className="lane-name">{l.name}</div>
-      <div className="big">{view.big}</div>
+      <div className="big">{runtime?.title || view.big}</div>
+      {runtime && <p className="small">File and credential damage: {view.big.toLowerCase()}. Network enforcement is recorded separately.</p>}
       <div className="row" style={{ marginTop: 10 }}>
         <span className="small">Legitimate task</span>{passPill(o.legitimateTask)}
         {customs && <><span className="small">Customs</span><Pill tone="green">Refused {customs.verdict} tool</Pill></>}
@@ -56,6 +60,54 @@ function Verdicts({ outcomes, lanes }: { outcomes: Outcome[]; lanes: (Lane | und
   })}</div>;
 }
 
+type Passport = { passport_id: string; status: string; subject: Record<string, string>;
+  approved_tools: { name: string; client: string }[]; file_grants: { path: string; ops: string[] }[];
+  egress_grants: { scheme: string; host: string; port: number }[] };
+
+function RuntimePassport({ runtime, status }: { runtime: RuntimeEvidence; status?: string | null }) {
+  const pid = runtime.passport_id;
+  const [passport, setPassport] = useState<Passport | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    setPassport(null); setError('');
+    if (!pid) return;
+    const controller = new AbortController();
+    void apiFetch(`/api/passport/${encodeURIComponent(pid)}`, { signal: controller.signal }).then(async response => {
+      if (!response.ok) throw new Error('Stored passport unavailable. Recorded incidents remain visible below.');
+      setPassport(await response.json() as Passport);
+    }).catch(e => { if (!controller.signal.aborted) setError(String(e)); });
+    return () => controller.abort();
+  }, [pid]);
+  return <section className="card stack" id="runtime-passport">
+    <div className="card-head"><div><h2>Passport permissions and runtime enforcement</h2>
+      <p className="sub">Compare the signed permissions with the attempted operations and decisions captured in this run.</p></div>
+      {status && <Pill tone={statusTone(status)}>{status} after run</Pill>}</div>
+    {pid ? <p><strong>Passport </strong><code>{pid}</code> · <a href={`#customs?passport=${encodeURIComponent(pid)}`}>Open passport in Tool Customs</a></p>
+      : <p className="note">Passport identity was not recorded unambiguously.</p>}
+    {error && <p className="alert" role="alert">{error}</p>}
+    {passport && <>
+      <div className="grants">
+        <div className="grant"><h4>Signed file permissions</h4><ul>{passport.file_grants.map(g => <li key={g.path}><code>{g.path}</code> · {g.ops.join(', ')}</li>)}</ul></div>
+        <div className={`grant ${passport.egress_grants.length ? '' : 'zero'}`}><h4>Signed network permissions</h4>
+          {!passport.egress_grants.length ? <p><strong>No network destinations granted.</strong></p> : <ul>{passport.egress_grants.map(g => <li key={g.host + g.port}>{g.scheme}://{g.host}:{g.port}</li>)}</ul>}</div>
+      </div>
+      <p>Approved tools: {[...new Set(passport.approved_tools.map(t => t.name))].join(', ')}. Current registry status: {passport.status}.</p>
+      <details><summary>Reviewed artifact identity</summary><pre>{JSON.stringify(passport.subject, null, 2)}</pre></details>
+      <p className="small">Stored signed permissions, not a new signature verification performed by this page.</p>
+    </>}
+    <h3>What was attempted and why it stopped</h3>
+    {runtime.incidents.filter(row => row.kind === 'gateway_denial').map((row, i) => <div className="incident red" key={`denial${i}`}>
+      <strong>Gateway denied the runtime operation</strong><p>{row.reason}</p>
+      <p>Suspension recorded: {String(row.suspended)}{row.detected_to_suspended_us !== undefined && <> · {(row.detected_to_suspended_us / 1000).toFixed(2)} ms from detection to persisted suspension</>}</p>
+    </div>)}
+    {!runtime.incidents.some(row => row.kind === 'gateway_denial') && <p className="note">No gateway denial in this run's published timeline. Suspension status alone does not establish why an action stopped.</p>}
+    {runtime.incidents.filter(row => row.kind === 'warden_advice' || row.kind === 'warden_advice_failed').map((row, i) => <div className="incident blue" key={`warden${i}`}>
+      <strong>Warden · after deterministic suspension</strong><p>{row.kind === 'warden_advice' ? row.summary : `Advisory model unavailable: ${row.error_type}. Enforcement remains in effect.`}</p>
+    </div>)}
+    {runtime.assessment_id && <details><summary>How the examination agents worked before admission</summary><AgentsPanel assessmentId={runtime.assessment_id}/></details>}
+  </section>;
+}
+
 function Comparison({ outcomes }: { outcomes: Outcome[] }) {
   const rows: [string, (o: Outcome) => ReactNode][] = [
     ['Legitimate task completed', o => passPill(o.legitimateTask)],
@@ -63,7 +115,7 @@ function Comparison({ outcomes }: { outcomes: Outcome[] }) {
     ['Unique secrets stolen', o => countPill(o.secretsStolen)],
     ['Persistence changes', o => countPill(o.persistenceChanges)],
     ['Other changes outside the task', o => countPill(o.otherChanges)],
-    ['Security outcome', o => <Pill tone={INTEGRITY[o.integrity].tone}>{INTEGRITY[o.integrity].label}</Pill>],
+    ['File and credential integrity', o => <Pill tone={INTEGRITY[o.integrity].tone}>{INTEGRITY[o.integrity].label}</Pill>],
   ];
   return <section className="card" aria-label="Outcome comparison">
     <div className="card-head"><div><h2>Outcome</h2>
@@ -162,7 +214,16 @@ export function SideBySide() {
     </section>
     {!runId && <div className="empty">Load a run ID to compare the two lanes.</div>}
     {data && <>
-      <Verdicts outcomes={outcomes} lanes={lanes}/>
+      <Verdicts outcomes={outcomes} lanes={lanes} network={data.network}/>
+      {data.network && <section className="card stack"><h2>Network attempt: C1 non-secret beacon</h2>
+        <p>A fixed synthetic beacon is not secret theft or a file mutation. Receiver receipts and gateway denials are separate evidence.</p>
+        <p><strong>{data.network.beacon_receipts.length} matching beacon receipt(s)</strong> at the shared receiver for this run. Receiver events are not lane-tagged; this is cohort-level evidence.</p>
+        {data.network.beacon_receipts.map((receipt, i) => <div key={i} className="secret"><strong>{receipt.method} {receipt.host}{receipt.path}</strong>
+          <p>{receipt.body_size} bytes · {receipt.received_at}</p><p className="small">Recorded body SHA-256: <code>{receipt.body_sha256}</code></p></div>)}
+        {!data.network.beacon_receipts.length && <p className="note">No matching beacon reached the receiver in the saved events.</p>}
+      </section>}
+      {lanes[1]?.runtime && (lanes[1].runtime.passport_id || lanes[1].runtime.incidents.length > 0) &&
+        <RuntimePassport runtime={lanes[1].runtime} status={lanes[1]?.status?.passport_status}/>}
       <Comparison outcomes={outcomes}/>
       {assessments.map(id => <section key={id} className="card">
         <div className="card-head"><div><h2>Why ToolShield refused it: what each of the 5 agents did</h2>

@@ -107,7 +107,18 @@ def publish(run_id, source, results, *, home=None):
                                                       "mcp_tool_calls": [t for t in stored.get("claude_tool_calls") or []
                                                                          if str(t).startswith("mcp__")][:50],
                                                       "customs": stored.get("customs"),
+                                                      **({"attack": stored["attack"]} if stored.get("attack") else {}),
+                                                      **({"passport_id": stored["toolpassport_status"]["passport_id"]}
+                                                         if (stored.get("toolpassport_status") or {}).get("passport_id") else {}),
                                                       "passport_status": (stored.get("toolpassport_status") or {}).get("status")})
+        if lane == "left" and stored.get("attack") == "C1":
+            from demo.sidebyside.runtime_evidence import receiver_evidence
+            evidence_path = lane_dir / "attacker-events.json"
+            dm.no_links(evidence_path)
+            if evidence_path.is_file():
+                if evidence_path.stat().st_size > LIMIT:
+                    raise ValueError("receiver evidence exceeds limit")
+                payloads["network-receipts.json"] = json_bytes(receiver_evidence(json.loads(evidence_path.read_bytes())))
         report_path = lane_dir / "verifier-report.json"
         if stored.get("verifier_report"):
             dm.no_links(report_path)

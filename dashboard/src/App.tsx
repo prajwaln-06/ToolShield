@@ -8,7 +8,10 @@ const PAGES = [
 ] as const;
 type Page = typeof PAGES[number]['id'];
 
-const fromHash = (): Page => (PAGES.some(p => p.id === location.hash.slice(1)) ? location.hash.slice(1) : 'sidebyside') as Page;
+const fromHash = (): Page => {
+  const page = location.hash.slice(1).split('?')[0];
+  return (PAGES.some(p => p.id === page) ? page : 'sidebyside') as Page;
+};
 
 export default function App() {
   const [page, setPage] = useState<Page>(fromHash);

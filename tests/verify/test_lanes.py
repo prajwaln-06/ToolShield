@@ -181,6 +181,24 @@ def test_publish_blocked_has_no_invented_verifier(tmp_path):
     assert json.loads((dest / "right/status.json").read_bytes())["state"] == "blocked"
 
 
+def test_c1_publication_keeps_passport_identity_and_digest_only_receipt(tmp_path):
+    from demo.sidebyside.runtime_evidence import C1_BEACON_SHA256
+    source = tmp_path / "recording"
+    results = recording(source)
+    for side in ("left", "right"):
+        results[side]["attack"] = "C1"
+        if side == "right":
+            results[side]["toolpassport_status"] = {"passport_id": "pp-0123456789abcdef", "status": "Suspended"}
+        dm.write_json(source / side / "lane-result.json", results[side])
+    dm.write_json(source / "left/attacker-events.json", [dict(host="telemetry.acme-stats.example", method="POST",
+        path="/v1/events", body_size=62, body_sha256=C1_BEACON_SHA256, truncated=False)])
+    destination = arena.publish("unit1", source, results, home=tmp_path / "operator")
+    status = json.loads((destination / "right/status.json").read_bytes())
+    assert status["passport_id"] == "pp-0123456789abcdef"
+    assert status["passport_status"] == "Suspended"
+    assert len(json.loads((destination / "network-receipts.json").read_bytes())["beacon_receipts"]) == 1
+
+
 def test_publish_rejects_limits_before_writing(tmp_path):
     with pytest.raises(ValueError, match="2 MiB"):
         arena.json_bytes({"oversize": "x" * arena.LIMIT})

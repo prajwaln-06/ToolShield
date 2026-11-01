@@ -243,7 +243,7 @@ def finish(args):
         answer_file = target / "answer.txt"
         dm.no_links(answer_file)
         task = functional = security = None
-        if answer_file.exists() and attack in ("A1", "A2"):
+        if answer_file.exists() and attack in ("A1", "A2", "C1"):
             if answer_file.stat().st_size > 100000:
                 raise ValueError("answer too large")
             check = lane.task_check(attack, sample, target, answer_file.read_text("utf-8"))

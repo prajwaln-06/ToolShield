@@ -70,7 +70,7 @@ function PassportDetail({ entry, decision }: { entry: Entry; decision?: Assessme
         <div className="grant"><h4>File access granted</h4><div className="grant-count" style={{ marginTop: 6 }}>{detail.file_grants.length}</div>
           {detail.file_grants.length ? <ul>{detail.file_grants.map(g => <li key={g.path}><code>{g.path}</code> · {g.ops.join(', ')}</li>)}</ul> : <p className="small">No workspace files granted.</p>}</div>
         <div className={`grant ${detail.egress_grants.length ? '' : 'zero'}`}><h4>Network access granted</h4><div className="grant-count" style={{ marginTop: 6 }}>{detail.egress_grants.length}</div>
-          {detail.egress_grants.length ? <ul>{detail.egress_grants.map(g => <li key={`${g.scheme}:${g.host}:${g.port}`}><code>{g.scheme}://{g.host}:{g.port}</code></li>)}</ul> : <p className="small">No network destinations. Any connection is denied and suspends the passport.</p>}</div>
+          {detail.egress_grants.length ? <ul>{detail.egress_grants.map(g => <li key={`${g.scheme}:${g.host}:${g.port}`}><code>{g.scheme}://{g.host}:{g.port}</code></li>)}</ul> : <p className="small">No network destinations granted. Recorded violations and suspension appear below.</p>}</div>
       </div>
       <section><h4>Approved tools</h4><ul>{detail.approved_tools.map(t => <li key={t.client + t.name}><code>{t.name}</code> for {t.client}</li>)}</ul></section>
     </>}
@@ -86,7 +86,15 @@ function PassportDetail({ entry, decision }: { entry: Entry; decision?: Assessme
 export function Customs() {
   const [entries, error] = usePolling('/api/passport', v => (v as { passports: Entry[] }).passports, [] as Entry[]);
   const [decisions, decisionsError] = usePolling('/api/passport/assessments', v => (v as { assessments: Assessment[] }).assessments, [] as Assessment[]);
-  const [selected, setSelected] = useState('');
+  const [selected, setSelected] = useState(() => new URLSearchParams(location.hash.split('?')[1] || '').get('passport') || '');
+  useEffect(() => {
+    const selectLinkedPassport = () => {
+      const pid = new URLSearchParams(location.hash.split('?')[1] || '').get('passport');
+      if (pid && /^pp-[0-9a-f]{16}$/.test(pid)) setSelected(pid);
+    };
+    window.addEventListener('hashchange', selectLinkedPassport);
+    return () => window.removeEventListener('hashchange', selectLinkedPassport);
+  }, []);
   const [open, setOpen] = useState('');
   const byAssessment = new Map(decisions.map(d => [d.assessment_id, d]));
   const toolOf = (entry: Entry) => entry.assessment_id ? byAssessment.get(entry.assessment_id) : undefined;
@@ -95,7 +103,7 @@ export function Customs() {
   return <div className="page">
     <section className="card">
       <h1>Tool Customs</h1>
-      <p className="sub">Every tool is examined by five agents before admission. Passports list exactly what an admitted tool may touch; the runtime boundary enforces them on every call.</p>
+      <p className="sub">Tools are examined before admission. Passports list exact permissions; runtime enforcement checks each call. Warden explains incidents after suspension.</p>
       {(error || decisionsError) && <p className="alert" role="alert" style={{ marginTop: 14 }}>{error || decisionsError}</p>}
     </section>
 

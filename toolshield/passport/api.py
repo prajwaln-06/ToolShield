@@ -55,11 +55,32 @@ def index():
 @router.get("/lanes/{run_id}")
 def lanes(run_id: str):
     try:
-        root = config.PassportPaths().home / "sidebyside" / config.safe_run_id(run_id)
+        import os
+        from demo.sidebyside.runtime_evidence import receiver_evidence, runtime_evidence
+        paths = config.PassportPaths()
+        root = paths.home / "sidebyside" / config.safe_run_id(run_id)
         result = {lane: {"status": _read(root, f"{lane}/status.json"),
                           "verifier": _read(root, f"{lane}/verifier-report.json")} for lane in ("left", "right")}
+        timeline = _read(root, "timeline.json") or []
+        if not isinstance(timeline, list) or len(timeline) > 10000:
+            raise ValueError("invalid recorded runtime timeline")
+        for side, value in result.items():
+            value["runtime"] = runtime_evidence(value["status"], timeline, side)
+            pid = value["runtime"]["passport_id"]
+            value["runtime"]["assessment_id"] = _assessment_for_passport(paths, pid) if pid else None
+        network = _read(root, "network-receipts.json")
+        if network is None:
+            # Read-only compatibility for old publications that omitted receiver
+            # receipts. Never edit historical reports or use the current sink.
+            from toolshield.paths import ROOT
+            source = Path(os.environ.get("TP_M2_LANES_ROOT", ROOT.parent / "tp-lanes")) / run_id
+            meta = _read(source, "interactive.json")
+            if (isinstance(meta, dict) and meta.get("run_id") == run_id and meta.get("attack") == "C1"
+                    and Path(meta.get("home", "")).resolve() == paths.home.resolve()):
+                network = receiver_evidence(_read(source, "left/attacker-events.json"))
         return {"schema_version": "tp-lanes/1", "run_id": run_id, "read_only": True,
-                "lanes": result, "complete": all(r["verifier"] is not None for r in result.values())}
+                "lanes": result, "network": network,
+                "complete": all(r["verifier"] is not None for r in result.values())}
     except (ValueError, OSError) as exc:
         raise HTTPException(422, str(exc)) from None
 
