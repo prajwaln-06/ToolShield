@@ -446,7 +446,11 @@ def main(argv=None):
     no_links(STATE)
     records = json.loads(STATE.read_text("utf-8")) if STATE.exists() else {}
     if args.refresh:
-        for record in records.values():
+        for sample_id, record in records.items():
+            if sample_id == "_history":
+                continue  # Immutable prior attempts, not a current passport record.
+            if not isinstance(record, dict):
+                raise ValueError(f"invalid current preparation record: {sample_id}")
             refresh(record)
     else:
         ids = [SAMPLES.get(a, a) for a in args.samples]

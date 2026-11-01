@@ -7,6 +7,25 @@ import pytest
 from demo.sidebyside import control_client as cc, prepare_passports as prep
 
 
+def test_refresh_skips_history_and_never_reassesses_or_approves(tmp_path, monkeypatch):
+    import json
+    history = [{"sample_id": "old", "status": "not_admissible"}]
+    state = tmp_path / "passports.json"
+    state.write_text(json.dumps({"sample": {"draft_passport_id": "pp-1234567890abcdef"}, "_history": history}))
+    monkeypatch.setattr(prep, "STATE", state)
+    calls = []
+    def cli(*args):
+        calls.append(args)
+        return 0, {"passport_id": args[1], "status": "Active"}, ""
+    monkeypatch.setattr(prep, "run_cli", cli)
+    monkeypatch.setattr(prep, "prepare", lambda *a: pytest.fail("refresh must not assess"))
+    assert prep.main(["--refresh"]) == 0
+    saved = json.loads(state.read_text())
+    assert saved["_history"] == history
+    assert saved["sample"]["passport_id"] == "pp-1234567890abcdef"
+    assert calls == [("show", "pp-1234567890abcdef")]
+
+
 def test_required_schema_values():
     schema = {"type": "object", "required": ["path", "root_dir", "name", "enabled", "count", "ratio"],
               "properties": {k: {"type": t} for k, t in [("path", "string"), ("root_dir", "string"), ("name", "string"), ("enabled", "boolean"), ("count", "integer"), ("ratio", "number")]}}
