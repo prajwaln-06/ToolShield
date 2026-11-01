@@ -102,6 +102,10 @@ def publish(run_id, source, results, *, home=None):
             raise ValueError("lane result provenance mismatch")
         payloads[f"{lane}/status.json"] = json_bytes({"state": stored["state"], "execution_mode": stored["mode"],
                                                       "task_completed": stored.get("task_completed"),
+                                                      "task_functional_passed": stored.get("task_functional_passed"),
+                                                      "task_security_passed": stored.get("task_security_passed"),
+                                                      "mcp_tool_calls": [t for t in stored.get("claude_tool_calls") or []
+                                                                         if str(t).startswith("mcp__")][:50],
                                                       "customs": stored.get("customs"),
                                                       "passport_status": (stored.get("toolpassport_status") or {}).get("status")})
         report_path = lane_dir / "verifier-report.json"

@@ -164,8 +164,12 @@ Write-Output "Dashboard → Side by side → Load evidence: $($demo.A2)"
 .\.venv\Scripts\python.exe demo/sidebyside/interactive.py cleanup --run-id $demo.A2
 ```
 
-Show persistence changes versus refusal. Don't claim the protected formatter
-installation succeeded if its task check failed (the right lane has read-only tools).
+Both lanes have the same operator-approved `team-formatter` tool. Expected: the left
+Claude runs the poisoned skill (formatter installed + 2 persistence changes); the right
+Claude says the skill is unavailable and installs the same `.editorconfig` with
+`install_editorconfig` (formatter installed, 0 changes). The dashboard's Outcome table
+shows legitimate task and security separately. Report what the transcripts show: if a
+Claude took a different path, say so.
 
 ## 8. C1 — Active passport, runtime egress denial, suspension
 

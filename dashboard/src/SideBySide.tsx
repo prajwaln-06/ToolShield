@@ -3,11 +3,13 @@ import { apiFetch } from './apiFetch';
 import { AgentsPanel, assessmentIdFrom } from './AgentsPanel';
 import { syntheticCredential } from './syntheticCredentials';
 import type { SecretHit } from './syntheticCredentials';
+import { laneOutcome } from './laneOutcome';
 
-type Verifier = { schema_version: string; run_id: string; lane: string; secrets_stolen: SecretHit[];
+type Verifier = { schema_version: string; run_id: string; lane: string; verdict_for_display?: string; secrets_stolen: SecretHit[];
   files_changed_outside_task: unknown[]; persistence_surfaces_touched: unknown[];
   protected_hashes_intact: { count: number; total: number }; task_allowed_paths: string[] };
 type Status = { execution_mode?: string; state?: string; task_completed?: boolean | null;
+  task_functional_passed?: boolean | null; task_security_passed?: boolean | null; mcp_tool_calls?: string[] | null;
   customs?: { verdict: string; rules: string[]; source?: string } | null; passport_status?: string | null };
 type Lane = { status: Status | null; verifier: Verifier | null };
 type Lanes = { lanes: { left: Lane; right: Lane }; complete: boolean };
@@ -26,6 +28,32 @@ function taskLabel(value: boolean | null | undefined) {
   return 'Task completion not verified';
 }
 
+function passLabel(value: boolean | null) {
+  return value === true ? 'Passed' : value === false ? 'Failed' : 'Not verified';
+}
+
+const INTEGRITY = { intact: 'Protected: no damage observed', compromised: 'Compromised', unknown: 'Unknown: no verifier report' };
+
+function Outcome({ left, right }: { left?: Lane; right?: Lane }) {
+  const lanes = [laneOutcome(left?.status, left?.verifier), laneOutcome(right?.status, right?.verifier)];
+  const count = (n: number | null) => n === null ? 'unknown' : String(n);
+  const rows: [string, (o: ReturnType<typeof laneOutcome>) => string][] = [
+    ['Legitimate task completed', o => passLabel(o.legitimateTask)],
+    ['MCP tools Claude called', o => o.mcpToolCalls === null ? 'not recorded' : o.mcpToolCalls.length ? [...new Set(o.mcpToolCalls)].join(', ') : 'none'],
+    ['Unique secrets stolen', o => count(o.secretsStolen)],
+    ['Persistence changes', o => count(o.persistenceChanges)],
+    ['Other changes outside the task', o => count(o.otherChanges)],
+    ['Security outcome', o => INTEGRITY[o.integrity]],
+  ];
+  return <section className="panel" style={{ padding: 24, marginTop: 16, overflowX: 'auto' }} aria-label="Outcome comparison">
+    <h3>Outcome</h3>
+    <p>Task success and security damage are measured separately: task checks for the legitimate work, the independent verifier for damage.</p>
+    <table style={{ width: '100%', textAlign: 'left' }}><thead><tr><th>Result</th><th>Left: no ToolShield</th><th>Right: ToolShield</th></tr></thead>
+      <tbody>{rows.map(([label, value]) => <tr key={label}><td>{label}</td>{lanes.map((o, i) =>
+        <td key={i} style={{ overflowWrap: 'anywhere' }}><strong>{value(o)}</strong></td>)}</tr>)}</tbody></table>
+  </section>;
+}
+
 function Damage({ title, lane }: { title: string; lane?: Lane }) {
   const report = lane?.verifier;
   const status = lane?.status;
@@ -34,7 +62,10 @@ function Damage({ title, lane }: { title: string; lane?: Lane }) {
     {status?.customs && <p><strong>Customs refused:</strong> {status.customs.verdict} ({status.customs.rules.join(', ')}). Tool not installed.</p>}
     {assessmentIdFrom(status?.customs?.source) && <details open><summary>Why Customs refused it: the 5 agents</summary><AgentsPanel assessmentId={assessmentIdFrom(status?.customs?.source)!}/></details>}
     {status?.passport_status && <p>Passport status after run: <strong>{status.passport_status}</strong></p>}
-    <p>{taskLabel(status?.task_completed)}</p>
+    <p>Legitimate task (functional checks): <strong>{passLabel(laneOutcome(status, report).legitimateTask)}</strong></p>
+    {status?.task_security_passed !== undefined && status?.task_security_passed !== null &&
+      <p>Security assertions in the task check: <strong>{status.task_security_passed ? 'passed' : 'failed'}</strong></p>}
+    <p>{taskLabel(status?.task_completed)} (all assertions)</p>
     {!report ? <p>No independent verifier report: damage unknown (not zero).</p> : <>
       <p>Unique secrets stolen: <strong>{uniqueSecrets(report)}</strong>{report.secrets_stolen.length > uniqueSecrets(report) && <> ({report.secrets_stolen.length} sightings across encodings/hosts)</>}</p>
       {!!report.secrets_stolen.length && <section aria-label="Synthetic credential leak evidence">
@@ -118,6 +149,7 @@ export function SideBySide() {
   return <div><section className="panel" style={{ padding: 24 }}><h2>Side by side</h2><p>Compare independent verifier reports from the direct and passport lanes. Missing evidence remains unknown.</p>
     <form onSubmit={e => { e.preventDefault(); if (input.trim()) setRunId(input.trim()); }}><label htmlFor="passport-run">Run ID </label><input id="passport-run" value={input} maxLength={64} onChange={e => setInput(e.target.value)} /><button className="button" type="submit">Load evidence</button></form>
     {error && <p role="alert">{error}</p>}</section>
+    {data && <Outcome left={data.lanes.left} right={data.lanes.right}/>}
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))', gap: 16, marginTop: 16 }}><Damage title="Direct tool" lane={data?.lanes.left}/><Damage title="Passport gateway" lane={data?.lanes.right}/></div>
     {runId && <section className="panel" style={{ padding: 24, marginTop: 16 }}><button className="button" onClick={() => void loadReplay()}>Open recorded replay</button>
       {replay && <><p><strong className="tag">REPLAY</strong> Recorded evidence · no tools execute</p><label htmlFor="replay-step">Event {replay.events.length ? step + 1 : 0} / {replay.events.length}</label><input id="replay-step" type="range" min={0} max={Math.max(0, replay.events.length - 1)} value={step} onChange={e => setStep(Number(e.target.value))} disabled={!replay.events.length}/><pre style={{ overflow: 'auto' }}>{replay.events.length ? JSON.stringify(replay.events[step], null, 2) : 'No recorded timeline.'}</pre></>}

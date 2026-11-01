@@ -164,7 +164,9 @@ def test_publish_contract_and_exact_report_bytes(tmp_path):
         assert (dest / side / "verifier-report.json").read_bytes() == (source / side / "verifier-report.json").read_bytes()
         # Additive M2 fields; task_completed stays null unless reproducible assertions ran.
         assert json.loads((dest / side / "status.json").read_bytes()) == {"state": "completed", "execution_mode": "control",
-                                                                         "task_completed": None, "customs": None, "passport_status": None}
+                                                                         "task_completed": None, "task_functional_passed": None,
+                                                                         "task_security_passed": None, "mcp_tool_calls": [],
+                                                                         "customs": None, "passport_status": None}
     assert all(p.stat().st_size <= arena.LIMIT for p in dest.rglob("*.json"))
     assert len(json.loads((dest / "timeline.json").read_bytes())) <= 10000
     with pytest.raises(ValueError, match="already exists"):
