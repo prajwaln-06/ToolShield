@@ -1,5 +1,8 @@
 # Judge round — start here (`demo/judge-round-20261101`)
 
+> Final demo branch: `demo/final-20261101`. Commands: [PRACTICE_RUNBOOK.md](PRACTICE_RUNBOOK.md).
+> How every step works and which file to open for judge questions: [JUDGE_QA_FILE_MAP.md](JUDGE_QA_FILE_MAP.md).
+
 Branch cut from `demo/mentor-20261101` at `5d1b8a1` on 2026-11-01. `main` is unchanged.
 
 ## The demo
