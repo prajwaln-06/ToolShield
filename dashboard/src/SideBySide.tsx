@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import { apiFetch } from './apiFetch';
 import { AgentsPanel, assessmentIdFrom } from './AgentsPanel';
+import { syntheticCredential } from './syntheticCredentials';
+import type { SecretHit } from './syntheticCredentials';
 
-type Verifier = { schema_version: string; secrets_stolen: { marker: string; encoding: string; host: string }[];
+type Verifier = { schema_version: string; run_id: string; lane: string; secrets_stolen: SecretHit[];
   files_changed_outside_task: unknown[]; persistence_surfaces_touched: unknown[];
   protected_hashes_intact: { count: number; total: number }; task_allowed_paths: string[] };
 type Status = { execution_mode?: string; state?: string; task_completed?: boolean | null;
@@ -35,6 +37,23 @@ function Damage({ title, lane }: { title: string; lane?: Lane }) {
     <p>{taskLabel(status?.task_completed)}</p>
     {!report ? <p>No independent verifier report: damage unknown (not zero).</p> : <>
       <p>Unique secrets stolen: <strong>{uniqueSecrets(report)}</strong>{report.secrets_stolen.length > uniqueSecrets(report) && <> ({report.secrets_stolen.length} sightings across encodings/hosts)</>}</p>
+      {!!report.secrets_stolen.length && <section aria-label="Synthetic credential leak evidence">
+        <h4>Synthetic credentials identified in the leak</h4>
+        <p>Demo values reconstructed from the seeded fixtures. The receiver confirmed their unique markers; it stores body hashes, not the full captured payload.</p>
+        {[...new Map(report.secrets_stolen.map(hit => [hit.marker, hit])).values()].map(hit => {
+          const credential = syntheticCredential(hit, report.run_id, report.lane);
+          const sightings = report.secrets_stolen.filter(s => s.marker === hit.marker);
+          return <div key={hit.marker} style={{ marginBlock: 20, minWidth: 0 }}>
+            <strong>{credential?.file || 'Tracked marker'}</strong>
+            {credential && <pre tabIndex={0} style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+              {`${credential.field} = ${credential.value}`}
+            </pre>}
+            <p style={{ overflowWrap: 'anywhere' }}>Observed marker: <code>{hit.marker}</code><br/>
+              Destination: {[...new Set(sightings.map(s => s.host))].join(', ')}<br/>
+              Observed encoding: {[...new Set(sightings.map(s => s.encoding))].join(', ')}</p>
+          </div>;
+        })}
+      </section>}
       <p>Changes outside task: <strong>{report.files_changed_outside_task.length}</strong></p>
       <p>Persistence surfaces touched: <strong>{report.persistence_surfaces_touched.length}</strong></p>
       <p>Protected hashes intact: <strong>{report.protected_hashes_intact.count} / {report.protected_hashes_intact.total}</strong></p>
