@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="380" viewBox="0 0 1100 380" role="img" aria-label="ToolPassport pipeline: Customs examines, a human signs a passport, the runtime gateway enforces it on every call">
+<defs>
+<marker id="a8B949E" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8B949E"/></marker>
+<marker id="aD99A25" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#D99A25"/></marker>
+<marker id="aA371F7" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#A371F7"/></marker>
+<marker id="a3FB950" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#3FB950"/></marker>
+<marker id="a58A6FF" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#58A6FF"/></marker>
+<marker id="aF85149" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#F85149"/></marker>
+</defs>
+<rect width="1100" height="380" rx="20" fill="#0D1117"/>
+<text x="30" y="48" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="26" font-weight="700" fill="#E6EDF3" text-anchor="start">How ToolPassport works</text>
+<text x="30" y="76" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="16" font-weight="normal" fill="#8B949E" text-anchor="start">A model never decides. Evidence → rules → a human signature → enforcement on every call.</text>
+<rect x="30" y="104" width="300" height="248" rx="16" fill="#2A1E08" stroke="#D99A25" stroke-width="2.2"/>
+<circle cx="62" cy="138" r="16" fill="#D99A25"/>
+<text x="62" y="144" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="17" font-weight="700" fill="#0D1117" text-anchor="middle">1</text>
+<text x="88" y="145" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="21" font-weight="700" fill="#FFD98A" text-anchor="start">CUSTOMS</text>
+<text x="88" y="168" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="14.5" font-weight="normal" fill="#8B949E" text-anchor="start">examine</text>
+<line x1="48" y1="184" x2="312" y2="184" stroke="#D99A25" stroke-opacity="0.45"/>
+<circle cx="60" cy="210" r="4" fill="#D99A25"/>
+<text x="74" y="216" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="16.5" font-weight="normal" fill="#F3E3C0" text-anchor="start">sealed Docker chamber</text>
+<circle cx="60" cy="246" r="4" fill="#D99A25"/>
+<text x="74" y="252" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="16.5" font-weight="normal" fill="#F3E3C0" text-anchor="start">fake secrets as bait</text>
+<circle cx="60" cy="282" r="4" fill="#D99A25"/>
+<text x="74" y="288" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="16.5" font-weight="normal" fill="#F3E3C0" text-anchor="start">AI agents drive the tool</text>
+<circle cx="60" cy="318" r="4" fill="#D99A25"/>
+<text x="74" y="324" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="16.5" font-weight="normal" fill="#F3E3C0" text-anchor="start">rules read raw evidence</text>
+<rect x="400" y="104" width="300" height="248" rx="16" fill="#0E2E20" stroke="#3FB950" stroke-width="2.2"/>
+<circle cx="432" cy="138" r="16" fill="#3FB950"/>
+<text x="432" y="144" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="17" font-weight="700" fill="#0D1117" text-anchor="middle">2</text>
+<text x="458" y="145" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="21" font-weight="700" fill="#9BE9A8" text-anchor="start">PASSPORT</text>
+<text x="458" y="168" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="14.5" font-weight="normal" fill="#8B949E" text-anchor="start">approve</text>
+<line x1="418" y1="184" x2="682" y2="184" stroke="#3FB950" stroke-opacity="0.45"/>
+<circle cx="430" cy="210" r="4" fill="#3FB950"/>
+<text x="444" y="216" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="16.5" font-weight="normal" fill="#D5F5DD" text-anchor="start">CLEAN + COMPLETE only</text>
+<circle cx="430" cy="246" r="4" fill="#3FB950"/>
+<text x="444" y="252" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="16.5" font-weight="normal" fill="#D5F5DD" text-anchor="start">grants from evidence</text>
+<circle cx="430" cy="282" r="4" fill="#3FB950"/>
+<text x="444" y="288" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="16.5" font-weight="normal" fill="#D5F5DD" text-anchor="start">human types full digest</text>
+<circle cx="430" cy="318" r="4" fill="#3FB950"/>
+<text x="444" y="324" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="16.5" font-weight="normal" fill="#D5F5DD" text-anchor="start">Ed25519 signed</text>
+<rect x="770" y="104" width="300" height="248" rx="16" fill="#351316" stroke="#F85149" stroke-width="2.2"/>
+<circle cx="802" cy="138" r="16" fill="#F85149"/>
+<text x="802" y="144" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="17" font-weight="700" fill="#0D1117" text-anchor="middle">3</text>
+<text x="828" y="145" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="21" font-weight="700" fill="#FFA8A2" text-anchor="start">BORDER CONTROL</text>
+<text x="828" y="168" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="14.5" font-weight="normal" fill="#8B949E" text-anchor="start">enforce</text>
+<line x1="788" y1="184" x2="1052" y2="184" stroke="#F85149" stroke-opacity="0.45"/>
+<circle cx="800" cy="210" r="4" fill="#F85149"/>
+<text x="814" y="216" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="16.5" font-weight="normal" fill="#FFE0DD" text-anchor="start">ACTIVE passports only</text>
+<circle cx="800" cy="246" r="4" fill="#F85149"/>
+<text x="814" y="252" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="16.5" font-weight="normal" fill="#FFE0DD" text-anchor="start">only granted files</text>
+<circle cx="800" cy="282" r="4" fill="#F85149"/>
+<text x="814" y="288" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="16.5" font-weight="normal" fill="#FFE0DD" text-anchor="start">only granted hosts</text>
+<circle cx="800" cy="318" r="4" fill="#F85149"/>
+<text x="814" y="324" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="16.5" font-weight="normal" fill="#FFE0DD" text-anchor="start">violation → Suspended</text>
+<path d="M334,228 L396,228" fill="none" stroke="#3FB950" stroke-width="3" stroke-linejoin="round" marker-end="url(#a3FB950)"/>
+<text x="365.0" y="216" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="14" font-weight="600" fill="#7EE787" text-anchor="middle">verdict</text>
+<path d="M704,228 L766,228" fill="none" stroke="#F85149" stroke-width="3" stroke-linejoin="round" marker-end="url(#aF85149)"/>
+<text x="735.0" y="216" font-family="Segoe UI, Inter, Helvetica Neue, Arial, sans-serif" font-size="14" font-weight="600" fill="#FFA8A2" text-anchor="middle">passport</text>
+</svg>
