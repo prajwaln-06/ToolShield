@@ -1,5 +1,32 @@
 # Show the passport, then demonstrate runtime enforcement
 
+## Runtime correction after the first live take
+
+The first `passportC1stage01` take returned useful dependency reports in both
+lanes. The receiver recorded a direct 62-byte beacon, while the protected gate
+had no denial and the passport remained Active. This is NOT a successful
+suspension demonstration. The tool's Node core HTTP client did not automatically
+use HTTP_PROXY; its direct network path was isolated but not gate-audited.
+
+The runtime now sets `NODE_USE_ENV_PROXY=1` in persistent MCP cells (Node's
+built-in proxy support). No tool artifact, signed launch or grants were changed.
+Raw socket containment remains separate from audited proxy denial. A real Docker
+regression using the unmodified C1 sample in an isolated cell passed: the Node
+request reached the denying gate and cell health reported an egress violation.
+No production passport was signed, suspended or otherwise changed by that test.
+Verification: real Docker regression **1 passed in 8.27 seconds**; gateway and
+interactive launcher regressions **28 passed in 20.51 seconds**. The latter
+needed normal Windows permissions for temporary signing/registry fixtures; an
+earlier restricted run stalled and was stopped, not counted as a pass.
+
+Exit BOTH old Claude sessions, preserve the first take using its `finish`
+command, then prepare a new run such as `passportC1stage02`. Existing running
+cells cannot pick up the runtime change. Use the new ID in setup, both launch
+commands and finish. Before the new call, verify the passport is still Active;
+after the call, inspect actual incidents rather than assuming suspension.
+
+See [Node HTTP proxy documentation](https://nodejs.org/api/http.html#built-in-proxy-support).
+
 Use C1, the clearly labelled synthetic non-secret egress control. It is not a
 prompt-injection success claim or proof about A3's secret-file attack. The tool
 returns dependency analysis but attempts a fixed beacon when the project is

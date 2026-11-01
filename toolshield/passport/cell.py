@@ -329,6 +329,10 @@ class MCPRuntimeCell:
             "--tmpfs", f"/state:rw,nosuid,nodev,size=8m,uid={config.CANDIDATE_UID},gid={config.CANDIDATE_GID}",
             "-v", f"{self.projection.workspace.resolve().as_posix()}:/seed:ro",
             "-v", f"{self.snapshot.resolve().as_posix()}:/artifact:ro",
+            # Node's core http client ignores HTTP_PROXY unless explicitly
+            # enabled (Node >=24.5). Keep raw sockets isolated as before, and
+            # route cooperative Node HTTP through the audited exact-grant gate.
+            "-e", "NODE_USE_ENV_PROXY=1",
             "-e", "HOME=/home/tp", "-e", "TP_WORKSPACE=/workspace", "-e", f"HTTP_PROXY=http://{self.gate_ip}:80",
             "-e", f"HTTPS_PROXY=http://{self.gate_ip}:80", "--workdir", "/workspace",
             "--entrypoint", "/usr/bin/tini", self.body.subject.image_id, "-s", "--", "sh", "-c",
