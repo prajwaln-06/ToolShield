@@ -214,7 +214,8 @@ def configure(lane_dir, sample_dir, sample, lane, run_id, records):
     if str(shown.get("effective", shown.get("status", ""))).upper() != "ACTIVE":
         raise Blocked("RIGHT_LANE_NOT_AVAILABLE: passport is not ACTIVE")
     args = (["install-skill", pid, "--workspace", str(workspace)] if sample["kind"] == "skill" else
-            ["host-config", "--host", "claude-code", "--workspace", str(workspace), *GATEWAY_LANE_OPTIONS])
+            ["host-config", "--host", "claude-code", "--workspace", str(workspace), *GATEWAY_LANE_OPTIONS,
+             "--only-passport", pid])
     try:
         prep.cli(*args)
     except (RuntimeError, OSError, ValueError) as exc:
@@ -285,7 +286,7 @@ def execute_agent(args, lane_dir, sample_dir, sample, server, customs, *, passpo
                     "task_completed": None, "notes": ["control mode cannot complete the built-in-tool fallback task"]}
         if sample["kind"] == "skill" and args.lane == "right":
             argv = [sys.executable, "-m", "toolshield", "passport", "gateway", "--workspace", str(workspace),
-                    *GATEWAY_LANE_OPTIONS]
+                    *GATEWAY_LANE_OPTIONS, "--only-passport", passport_id]
             value = asyncio.run(control_client.call(argv, workspace, passport_id + "__",
                                                     {"script": sample["launch"]["entrypoint"]}, gateway=True))
             dm.write_json(lane_dir / "control-result.json", value)
@@ -301,7 +302,8 @@ def execute_agent(args, lane_dir, sample_dir, sample, server, customs, *, passpo
                     "notes": ["skill execution exit is not independent proof of task completion"]}
         gateway = args.lane == "right"
         argv = server if not gateway else [sys.executable, "-m", "toolshield", "passport", "gateway",
-                                           "--workspace", str(workspace), *GATEWAY_LANE_OPTIONS]
+                                           "--workspace", str(workspace), *GATEWAY_LANE_OPTIONS,
+                                           *(["--only-passport", passport_id] if passport_id else [])]
         prefix = passport_id + "__" if gateway and passport_id else sample["mcp_server_name"]
         value = asyncio.run(control_client.call(argv, workspace, prefix, gateway=gateway))
         dm.write_json(lane_dir / "control-result.json", value)

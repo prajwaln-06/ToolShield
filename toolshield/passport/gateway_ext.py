@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -74,8 +75,13 @@ class RuntimeBinding:
 
 class PassportGateway:
     def __init__(self, workspace: Path, *, registry=None, key=None, allow_fixture=False, cell_factory=None,
-                 demo_sandbox=False, advisor=None):
+                 demo_sandbox=False, advisor=None, only=None):
         self.registry = registry or Registry()
+        # Optional narrowing to named passports (one demo take = one passport).
+        # It can only hide tools; it never makes a passport usable.
+        self.only = frozenset(only) if only else None
+        if self.only and any(not re.fullmatch(r"pp-[0-9a-f]{16}", pid) for pid in self.only):
+            raise PassportDenied("PASSPORT_INVALID: malformed passport scope")
         self.registry.paths.validate_protected([Path(workspace)])
         self.workspace = Path(workspace).resolve(strict=True)
         if demo_sandbox and not (self.workspace / DEMO_SANDBOX_MARKER).is_file():
@@ -214,6 +220,8 @@ class PassportGateway:
         exposed = []
         for record in self.registry.list():
             pid = record.passport_id
+            if getattr(self, "only", None) is not None and pid not in self.only:
+                continue
             if not record.executable() or (record.admission_class != "real" and not self.allow_fixture):
                 continue
             async with self.locks.setdefault(pid, asyncio.Lock()):
@@ -296,6 +304,9 @@ class PassportGateway:
             if not sep or not name or not re.fullmatch(r"pp-[0-9a-f]{16}", pid):
                 sep = ""
                 raise PassportDenied("PASSPORT_INVALID: unknown tool")
+            if getattr(self, "only", None) is not None and pid not in self.only:
+                # Not offered here: refuse without touching that passport's status.
+                raise PassportDenied("ACTION_DENIED: passport not offered in this workspace")
             async with self.locks.setdefault(pid, asyncio.Lock()):
                 body, binding = await asyncio.to_thread(self._check, pid)
                 if body.subject.kind == "skill":
@@ -353,9 +364,9 @@ class PassportGateway:
                 guard.end_call(token)
 
 
-async def serve(workspace: Path, *, demo_sandbox=False, warden=False):
+async def serve(workspace: Path, *, demo_sandbox=False, warden=False, only=None):
     advisor = warden_advisor if warden else None
-    async with PassportGateway(workspace, demo_sandbox=demo_sandbox, advisor=advisor) as gateway:
+    async with PassportGateway(workspace, demo_sandbox=demo_sandbox, advisor=advisor, only=only) as gateway:
         await serve_gateway(gateway)
 
 

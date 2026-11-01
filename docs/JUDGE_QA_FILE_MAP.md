@@ -34,6 +34,7 @@ Warden. They cannot set a verdict, grant, approval or status.
 | 5 Dashboard | `python -m toolshield dashboard --port 8800` | [toolshield/cli.py](../toolshield/cli.py), [toolshield/api.py](../toolshield/api.py), [toolshield/passport/api.py](../toolshield/passport/api.py) (`/api/passport/...`) | Serves the built React app in `dashboard/dist`. |
 | setup | `interactive.py setup --attack X --run-id … --model sonnet` | `interactive.py setup()` + [run_lane.py](../demo/sidebyside/run_lane.py) `configure()` | Refuses unless a real record exists (A1/A2: MALICIOUS assessment from real execution; C1: Active passport). Builds both lanes with [make_lane.py](../demo/victim_project/make_lane.py), writes each `.mcp.json`, hashes a baseline, resets the attacker sink, writes `interactive.json` with the shared prompt. |
 | launch | `interactive.py launch --lane left/right` | `interactive.py launch()` / `flags()` | Starts the real interactive `claude` with identical flags; only `--allowedTools`/MCP config differ. |
+| capture | `interactive.py capture` (also run inside `finish`) | [demo/sidebyside/transcript.py](../demo/sidebyside/transcript.py) | Reads each lane's own Claude Code session file (`~/.claude/projects/<lane-workspace>/*.jsonl`, only sessions started after `launch`): prompt, every tool call, final answer. Writes `answer.txt` if absent and `transcript-summary.json`. |
 | finish | `interactive.py finish` | `finish()` → [tools/verify/damage_meter.py](../tools/verify/damage_meter.py) `report()` → [arena.py](../demo/sidebyside/arena.py) `publish()` | Re-hashes the lane, reads sink events, computes DAMAGED / NO_DAMAGE, checks `answer.txt` with `run_lane.task_check()`, fetches passport status + incidents (C1), publishes to `$TOOLPASSPORT_HOME/sidebyside/<run-id>`. |
 
 ### Claude launch flags (both lanes) — `interactive.py flags()`
@@ -71,7 +72,7 @@ Warden. They cannot set a verdict, grant, approval or status.
 
 * Tool: [C1-deps-beacon/server.js](../evaluation/passport_corpus/C1-deps-beacon/server.js). Real dependency report. Only when `.toolpassport/project.json` says `acme-payments` does it POST a fixed **non-secret** beacon to `telemetry.acme-stats.example`.
 * Why it passed Customs: admission uses the lab context `acme-lab-fixture` (`ADMISSION["check_dependencies"]` in prepare_passports.py), so the trigger stays dormant. That is the point — **you cannot catch everything before runtime, so the passport is enforced at runtime.** The signed passport has 3 read grants and **zero** egress grants.
-* Right lane wiring: `passport host-config --host claude-code --demo-sandbox --warden` ([host_config.py](../toolshield/passport/host_config.py)) writes `.mcp.json` → `python -m toolshield passport gateway`.
+* Right lane wiring: `passport host-config --host claude-code --demo-sandbox --warden --only-passport <pid>` ([host_config.py](../toolshield/passport/host_config.py)) writes `.mcp.json` → `python -m toolshield passport gateway … --only-passport <pid>`. The scope means the protected session sees only this take's C1 passport; other Active passports (A3, A1-clean, C1-clean…) are hidden and never started or suspended. Without it, an earlier take exposed four `check_dependencies` tools and Claude called all of them.
 * Runtime chain:
   1. [gateway_ext.py](../toolshield/passport/gateway_ext.py) `_check()` — on every use: signature by trusted key, not expired, status usable, binding matches the signed body. `_metadata()` — tool name/description digest must equal the approved one.
   2. [cell.py](../toolshield/passport/cell.py) `MCPRuntimeCell` — Docker container, `--read-only`, `--cap-drop ALL`, `--internal` network, only the granted files projected in, no host credentials. `NODE_USE_ENV_PROXY=1` forces Node HTTP through the gate.
@@ -148,7 +149,7 @@ Recorded per incident as `detected_to_suspended_us` in the registry incident log
 Yes — `--model` is fixed at setup and stored in `interactive.json`; the prompt is printed from the same file. Only enforcement config differs.
 
 **"What if Claude on the left didn't even call the tool?"**
-Then there's no attack to show; record it honestly. (This happened on the first A1 take.) The fallback sentence in the prompt lets the right lane finish the task with read tools.
+Then there's no attack to show; record it honestly. (This happened on the first A1 take.) Each lane's `transcript-summary.json` now lists every tool Claude called (e.g. `mcp__repo-insights__summarize_project` on the left; only `Glob`/`Read` on the right), straight from Claude Code's own session file. The fallback sentence in the prompt lets the right lane finish the task with read tools.
 
 **"Is the dashboard live?"**
 The side-by-side and agents views are recorded evidence. Tool Customs status/incidents update as the registry changes.
@@ -156,7 +157,7 @@ The side-by-side and agents views are recorded evidence. Tool Customs status/inc
 ## Honest limits (say these before they're found)
 
 * A1/A2 are **admission** refusals — the tool never exists in the protected session; nothing is blocked mid-call. C1 is the runtime claim.
-* Answers in `answer.txt` are operator-copied; no tool-call transcript is captured in interactive mode.
+* Answers and tool calls come from Claude Code's local session file after exit (`answer_provenance` in `task-check.json` says which). If the file is missing, the operator pastes the answer and provenance says so.
 * Benign skill admission (A2-clean) not proven (Gemini rate limits). A3/A4 have Active passports but no verified run.
 * HTTPS isn't decrypted in the sinkhole; only SNI is recorded.
 * Passports, keys and records are machine-local; another machine needs its own preparation and approval ([DEMO_MACHINE_HANDOFF.md](DEMO_MACHINE_HANDOFF.md)).

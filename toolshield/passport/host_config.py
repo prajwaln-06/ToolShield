@@ -47,7 +47,8 @@ def _atomic(path, data):
         temp.unlink(missing_ok=True)
 
 
-def configure_host(workspace: Path, *, restore=False, python: str | None = None, demo_sandbox=False, warden=False):
+def configure_host(workspace: Path, *, restore=False, python: str | None = None, demo_sandbox=False, warden=False,
+                   only=None):
     root = Path(workspace).absolute()
     target = safe_local_path(root, ".mcp.json")
     receipt = safe_local_path(root, ".toolpassport-host-config.json")
@@ -78,7 +79,8 @@ def configure_host(workspace: Path, *, restore=False, python: str | None = None,
     executable = str(Path(python or sys.executable).resolve(strict=True))
     servers["toolpassport"] = {"command": executable,
         "args": ["-m", "toolshield", "passport", "gateway", "--workspace", str(root),
-                 *(["--demo-sandbox"] if demo_sandbox else []), *(["--warden"] if warden else [])]}
+                 *(["--demo-sandbox"] if demo_sandbox else []), *(["--warden"] if warden else []),
+                 *[arg for pid in (only or []) for arg in ("--only-passport", pid)]]}
     data = (json.dumps(config, sort_keys=True, indent=2) + "\n").encode()
     _atomic(receipt, json.dumps({"original_hex": None if original is None else original.hex(),
         "installed_sha256": hashlib.sha256(data).hexdigest()}).encode())

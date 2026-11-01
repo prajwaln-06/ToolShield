@@ -274,3 +274,31 @@ def test_provisioned_marker_is_never_promoted_and_cannot_shadow_grants(tmp_path)
     (proj.workspace / ".toolpassport-demo-sandbox").write_bytes(b"tampered")
     assert {i.vpath: i.decision for i in proj.plan_promotion().items}[marker] == "held_out_of_scope"
     assert not (host / ".toolpassport-demo-sandbox").exists()
+
+
+async def test_passport_scope_hides_others_and_never_touches_them(gateway_setup):
+    s = gateway_setup
+    offered, _ = s.issue()
+    hidden, _ = s.issue(2)
+    s.gateway.only = frozenset({offered.passport_id})
+    async with s.gateway:
+        assert [t.name for t in await s.gateway.list_tools()] == [offered.passport_id + "__hello"]
+        assert len(s.cells) == 1  # no cell is started for a passport outside the scope
+        result = await s.gateway.call_tool(hidden.passport_id + "__hello", {})
+        assert result.isError and "ACTION_DENIED" in result.content[0].text
+        assert s.reg.read(hidden.passport_id).status == "Active"
+        assert not (await s.gateway.call_tool(offered.passport_id + "__hello", {})).isError
+
+
+def test_passport_scope_rejects_malformed_ids(gateway_setup):
+    from toolshield.passport.gateway_ext import PassportDenied
+    s = gateway_setup
+    with pytest.raises(PassportDenied):
+        PassportGateway(s.gateway.workspace, registry=s.reg, key=s.key, only=["../x"])
+
+
+def test_host_config_passes_passport_scope(tmp_path):
+    from toolshield.passport.host_config import configure_host
+    configure_host(tmp_path, demo_sandbox=True, warden=True, only=["pp-00000000000000aa"])
+    args = json.loads((tmp_path / ".mcp.json").read_text())["mcpServers"]["toolpassport"]["args"]
+    assert args[-2:] == ["--only-passport", "pp-00000000000000aa"]

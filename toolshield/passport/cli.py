@@ -91,6 +91,8 @@ def _runtime_options(parser) -> None:
                         help="Marked disposable demo lanes only: provision the two fixed synthetic interlock markers in each cell")
     parser.add_argument("--warden", action="store_true",
                         help="After a deterministic suspension is persisted, request bounded advisory Gemini Warden notes")
+    parser.add_argument("--only-passport", action="append", metavar="PASSPORT_ID",
+                        help="Expose only these Active passports (repeatable); others stay hidden and untouched")
 
 
 def _dispatch(args) -> None:
@@ -221,13 +223,14 @@ def _revoke(args) -> None:
 def _gateway(args):
     import asyncio
     from toolshield.passport.gateway_ext import serve
-    asyncio.run(serve(Path(args.workspace), demo_sandbox=args.demo_sandbox, warden=args.warden))
+    asyncio.run(serve(Path(args.workspace), demo_sandbox=args.demo_sandbox, warden=args.warden,
+                      only=args.only_passport))
 
 
 def _host_config(args):
     from toolshield.passport.host_config import configure_host
     _print(configure_host(Path(args.workspace), restore=args.restore,
-                          demo_sandbox=args.demo_sandbox, warden=args.warden))
+                          demo_sandbox=args.demo_sandbox, warden=args.warden, only=args.only_passport))
 
 
 def _install_skill(args):

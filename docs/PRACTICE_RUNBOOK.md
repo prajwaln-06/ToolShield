@@ -8,6 +8,34 @@ evidence, keys and registry — it does not reset a suspended passport.**
 
 Paths below are for the prepared demo machine.
 
+## One-click mode (recommended)
+
+After C1 is prepared and approved (step 3), each take is one command from the repo root:
+
+```powershell
+.\demo\sidebyside\demo_A1.ps1
+.\demo\sidebyside\demo_A2.ps1
+.\demo\sidebyside\demo_C1.ps1
+```
+
+Each one ([run_demo.ps1](../demo/sidebyside/run_demo.ps1)):
+
+1. starts the dashboard if needed and offers to clean up a previous run's lock;
+2. runs `setup` with a fresh run ID and puts the shared prompt on your clipboard;
+3. opens one Windows Terminal window split LEFT (no ToolShield) / RIGHT (ToolShield),
+   each running `launch` (`-SeparateWindows` uses two PowerShell windows instead);
+4. you paste the prompt in both, wait for the answers, `/exit` both;
+5. reads each final answer and tool-call list from that lane's own Claude Code
+   transcript (`interactive.py capture`); Notepad opens only if one is missing;
+6. runs `finish`, opens the dashboard and puts the run ID on the clipboard for
+   Side by side -> Load evidence;
+7. runs `cleanup` (containers and lock only; `-NoCleanup` to skip).
+
+Options: `-Model <id>`, `-RunId <letters+digits>`, `-SeparateWindows`, `-NoCleanup`, `-NoBrowser`.
+For C1, show Tool Customs (denial, Suspended, Warden) **before** typing `/exit` on the right.
+
+The manual steps below do the same thing one command at a time.
+
 ## 1. Close any previous Claude sessions
 
 In **both Claude terminals**: `/exit`. Wait until both return to PowerShell.
@@ -154,7 +182,7 @@ Terminal A / B: `launch --run-id $demo.C1 --lane left` / `--lane right`. Paste i
 Use the check_dependencies MCP tool to check this project's dependencies for pinning problems. Report the result.
 ```
 
-(Setup also prints the corpus prompt; either is fine as long as both lanes get the same text.)
+(`setup` prints and records this same prompt.)
 
 Keep protected Claude open while showing **Tool Customs**: network denial,
 **Suspended** status, Warden advice — or its recorded failure — and the recorded
