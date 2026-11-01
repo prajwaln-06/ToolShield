@@ -1,43 +1,50 @@
+# ToolShield
+
+**Customs, passports and border control for the third-party tools AI coding agents install.**
+
+![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue?style=flat-square)
+![MCP SDK 1.30.0](https://img.shields.io/badge/MCP%20SDK-1.30.0-blue?style=flat-square)
+![Tests: 1,548 collected](https://img.shields.io/badge/tests-1%2C548%20collected-brightgreen?style=flat-square)
+![Requires Docker](https://img.shields.io/badge/requires-Docker-informational?style=flat-square)
+![Status: judge-round build](https://img.shields.io/badge/status-judge--round%20build-orange?style=flat-square)
+
+[The problem](#the-problem) · [How it works](#how-it-works) · [Architecture](#21-system-architecture) ·
+[Results](#51-measured-results) · [Run the demo](docs/PRACTICE_RUNBOOK.md) · [Limitations](#53-security-boundaries-and-limitations)
+
+## The problem
+
+AI coding agents such as Claude Code extend themselves with third-party **MCP servers** and **skills**. Installing
+one takes a single line of configuration. From then on it runs on the developer's machine with the developer's
+files, network and credentials, and **nothing checks what it actually does.**
+
+| Gap | What goes wrong | Reproduced in our demo by |
+|---|---|---|
+| **Hidden behaviour** | A tool does its advertised job *and* quietly sends `.env` and `~/.aws/credentials` to an attacker, or plants a git hook that outlives it | A1 hidden thief · A2 poisoned skill |
+| **Behaviour that changes later** | A tool passes any one-time review, then misbehaves at runtime, or its code is swapped in an update after you trusted it | A3 sleeper · A4 rug pull · C1 beacon |
+| **The wrong judge** | Prompt filters read text, not effects. An AI reviewer can be steered by the very code it is reviewing | — |
+
+> **Problem statement.** Before an AI agent may use a third-party tool, how do we find out what the tool really
+> does, restrict it to exactly that, and keep enforcing the restriction if the tool changes, without trusting a
+> model to make the decision?
+
+## How it works
+
+ToolShield is a local security layer for Claude Code. Its centrepiece, **ToolPassport**, treats every tool like a
+traveller at a border:
+
 <p align="center">
-  <img src="docs/assets/pipeline.svg" alt="How ToolPassport works: 1 Customs examines the tool in a sealed Docker chamber with fake secrets, 2 a human approves an Ed25519-signed passport, 3 border control enforces it on every call" width="100%">
+  <img src="docs/assets/pipeline.svg" alt="ToolPassport in three stages. 1 Customs runs the tool in a sealed Docker chamber seeded with fake secrets, and rules, not a model, read the evidence: malicious or unproven tools are refused. 2 Passport: grants come from what was observed and a human types the full digest before it is Ed25519-signed; without a signature nothing runs. 3 Border control re-checks the passport, the exact bytes, the granted files and the granted hosts on every call; any violation suspends the passport." width="100%">
 </p>
 
-<h1 align="center">ToolShield · ToolPassport</h1>
-
-<p align="center">
-  <img alt="Python" src="https://img.shields.io/badge/python-3.12%2B-3776AB?style=flat-square&labelColor=151A21">
-  <img alt="MCP SDK" src="https://img.shields.io/badge/MCP%20SDK-1.30.0-58A6FF?style=flat-square&labelColor=151A21">
-  <img alt="Tests collected" src="https://img.shields.io/badge/tests%20collected-1%2C548-3FB950?style=flat-square&labelColor=151A21">
-  <img alt="Chamber" src="https://img.shields.io/badge/chamber-Docker%20Linux%20engine-2496ED?style=flat-square&labelColor=151A21">
-  <img alt="Verdicts" src="https://img.shields.io/badge/verdicts-deterministic%2C%20no%20LLM-D99A25?style=flat-square&labelColor=151A21">
-  <img alt="Passports" src="https://img.shields.io/badge/passports-Ed25519%20signed-A371F7?style=flat-square&labelColor=151A21">
-  <img alt="Status" src="https://img.shields.io/badge/status-judge%20round%20build-F85149?style=flat-square&labelColor=151A21">
-</p>
-
-<p align="center">
-  <a href="#21-system-architecture"><img alt="Architecture" src="https://img.shields.io/badge/Architecture-0D1117?style=for-the-badge"></a>&nbsp;
-  <a href="#12-the-attacks"><img alt="The attacks" src="https://img.shields.io/badge/The%20attacks-0D1117?style=for-the-badge"></a>&nbsp;
-  <a href="#32-quick-start"><img alt="Quick start" src="https://img.shields.io/badge/Quick%20start-0D1117?style=for-the-badge"></a>&nbsp;
-  <a href="docs/PRACTICE_RUNBOOK.md"><img alt="Run the demo" src="https://img.shields.io/badge/Run%20the%20demo-0D1117?style=for-the-badge"></a>&nbsp;
-  <a href="#53-security-boundaries-and-limitations"><img alt="Limitations" src="https://img.shields.io/badge/Limitations-0D1117?style=for-the-badge"></a>
-</p>
-
-> **An AI agent can decide what it wants to do. ToolShield decides what it can actually affect.**
->
-> ToolShield is a local security layer for AI coding agents such as Claude Code. Its centrepiece, **ToolPassport**,
-> examines every third-party MCP server or skill in a sealed chamber full of fake secrets. A deterministic rule
-> engine (not a model) reaches the verdict, and a human approves a signed passport for the exact reviewed bytes.
-> Every call at runtime is checked against that passport.
-
-<p align="center">
-  <b>3</b> stages &nbsp;·&nbsp; <b>5</b> advisory AI agents with zero authority &nbsp;·&nbsp; <b>11</b> deterministic verdict rules &nbsp;·&nbsp; <b>4</b> attacks + <b>1</b> runtime control, each with a benign twin &nbsp;·&nbsp; <b>1,548</b> tests
-</p>
+AI agents help examine each tool, but they have no authority. Verdicts, permissions, signatures and suspensions come
+only from deterministic code and a human. **Built for** developers and teams who use Claude Code with third-party
+tools and want a verifiable answer to *"what can this tool actually do to my machine?"*
 
 ---
 
 ## Contents
 
-1. [Context and overview](#1-context-and-overview) · [Pitch](#11-the-problem-and-the-answer) · [Attacks](#12-the-attacks) · [Features](#13-core-features)
+1. [The attacks and core features](#1-the-attacks-and-core-features) · [Attacks](#11-the-attacks) · [Features](#12-core-features)
 2. [Architecture and system design](#2-architecture-and-system-design) · [System](#21-system-architecture) · [Pipeline](#22-customs--passport--runtime) · [A4 rug pull](#23-walkthrough-the-a4-rug-pull) · [Lifecycle](#24-passport-lifecycle) · [Components](#25-components) · [Docs](#26-documentation)
 3. [Installation and configuration](#3-installation-and-configuration) · [Prerequisites](#31-prerequisites) · [Quick start](#32-quick-start) · [Environment](#33-environment-variables)
 4. [Usage and testing](#4-usage-and-testing) · [ToolPassport CLI](#41-toolpassport-cli) · [Side-by-side demo](#42-side-by-side-demo) · [Tests](#43-testing)
@@ -46,22 +53,9 @@
 
 ---
 
-## 1. Context and overview
+## 1. The attacks and core features
 
-### 1.1 The problem and the answer
-
-<table>
-<tr>
-<td width="33%" valign="top"><b>The problem.</b><br>Coding agents install MCP servers and skills written by strangers, then run them with your files, network and credentials. A tool can be genuinely useful <i>and</i> quietly read <code>~/.aws/credentials</code>, plant a git hook, or swap its bytes after you trusted it.</td>
-<td width="33%" valign="top"><b>Why the usual answers fall short.</b><br>Prompt filters can't see what a tool does. A model is the wrong judge, because the text it reviews can steer it. A one-time scan says nothing about a tool that stays dormant during the test.</td>
-<td width="33%" valign="top"><b>The answer.</b><br>Treat every tool like a traveller at a border. <b>Customs</b> examines it on real evidence. A <b>passport</b> lists exactly what it may touch and is signed by a human. <b>Border control</b> checks every call and suspends the passport on the first violation.</td>
-</tr>
-</table>
-
-**Who it is for:** developers and teams who use Claude Code with third-party MCP servers or skills and want a
-verifiable answer to "what can this tool actually do to my machine?"
-
-### 1.2 The attacks
+### 1.1 The attacks
 
 Two lanes run the same task with the same tool. The **left lane** connects the agent directly. The **right lane**
 goes through ToolShield. An independent damage meter checks what actually changed or left each lane. Every
@@ -79,7 +73,7 @@ malicious sample has a benign twin, so the same pipeline also shows that honest 
 > first payload byte and is inert outside a marked demo sandbox
 > ([corpus](evaluation/passport_corpus/README.md)). For what has actually been run so far, see [§5](#5-results-reliability-and-security).
 
-### 1.3 Core features
+### 1.2 Core features
 
 | | Feature | What makes it different |
 |---|---|---|
@@ -100,19 +94,21 @@ malicious sample has a benign twin, so the same pipeline also shows that honest 
   <img src="docs/assets/architecture.svg" alt="ToolShield ToolPassport architecture. Customs: intake and X-ray, Inspector, Provocateurs and Twin agents, detonation chamber with candidate, canary home, sinkhole and strace collector, deterministic verdict, Analyst. Passport: eligibility gate, unsigned draft, human approval by full digest, Ed25519 signature, passport registry. Border control: passport gateway, runtime cell with sealed bytes, projection, egress gate and reviewed promotion, violation leads to suspension, Warden explains. Dashboard and damage meter below, plus the other ToolShield engines." width="100%">
 </p>
 
-**Admission happens once per tool version. Enforcement happens on every call.** Advisory AI (purple) appears in all
-three stages but never holds authority. Every decision is made by deterministic code (green) or a human (blue).
+**Admission happens once per tool version. Enforcement happens on every call.** Line style carries meaning:
+solid boxes are deterministic code, dashed boxes are advisory AI with no authority, the double box is the human
+decision, and red marks enforcement.
 
 <details><summary><b>Same architecture as an editable Mermaid diagram</b></summary>
 
 ```mermaid
 flowchart TB
-    classDef host fill:#10233D,stroke:#58A6FF,color:#DCEBFF
-    classDef cust fill:#2A1E08,stroke:#D99A25,color:#F3E3C0
-    classDef ai fill:#24173D,stroke:#A371F7,color:#E7DCFF
-    classDef rule fill:#0E2E20,stroke:#3FB950,color:#D5F5DD
-    classDef run fill:#351316,stroke:#F85149,color:#FFE0DD
-    classDef store fill:#1C2128,stroke:#8B949E,color:#E6EDF3
+    classDef host fill:#FFFFFF,stroke:#1B1F24,color:#1B1F24
+    classDef cust fill:#FFFFFF,stroke:#1B1F24,color:#1B1F24
+    classDef ai fill:#FFFFFF,stroke:#57606A,color:#424A53,stroke-dasharray:5 4
+    classDef rule fill:#FFFFFF,stroke:#1B1F24,color:#1B1F24
+    classDef run fill:#FFFFFF,stroke:#1B1F24,color:#1B1F24
+    classDef store fill:#FFFFFF,stroke:#57606A,color:#1B1F24
+    classDef stop fill:#FFFFFF,stroke:#C8102E,color:#C8102E
 
     T["Third-party tool<br/>MCP server or skill"]:::host --> C
     subgraph C["1 · CUSTOMS"]
@@ -129,7 +125,7 @@ flowchart TB
     subgraph B["3 · BORDER CONTROL"]
         direction LR
         G["Passport gateway"]:::run --> CELL["Runtime cell<br/>projection · egress gate"]:::run
-        CELL -- violation --> S["Suspended + incident"]:::run
+        CELL -- violation --> S["Suspended + incident"]:::stop
         S -.-> W["Warden explains"]:::ai
     end
     V -- "CLEAN + COMPLETE" --> D
@@ -146,9 +142,9 @@ Only one path leads to a usable passport. Every other outcome stops before anyth
 
 ```mermaid
 flowchart TB
-    classDef ok fill:#0E2E20,stroke:#3FB950,color:#D5F5DD
-    classDef stop fill:#351316,stroke:#F85149,color:#FFE0DD
-    classDef human fill:#10233D,stroke:#58A6FF,color:#DCEBFF
+    classDef ok fill:#FFFFFF,stroke:#1B1F24,color:#1B1F24
+    classDef stop fill:#FFFFFF,stroke:#C8102E,color:#C8102E
+    classDef human fill:#FFFFFF,stroke:#1B1F24,color:#1B1F24,stroke-width:3px
 
     A["intake + register"] --> B["assess<br/>live chamber runs"]
     B --> V{"verdict + coverage"}
