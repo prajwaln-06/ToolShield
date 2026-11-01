@@ -1,180 +1,305 @@
-# ToolShield — Operation Blackout
+# ToolShield
 
-## Current update — attack expansion (30 Oct 2026)
+> **An AI agent can decide what it wants to do. ToolShield decides what it can actually affect.**
 
-The read-only **Attack Gallery** adds 17 locally authored replay cases, a development/held-out split and explicit coverage. Enforcement now shares a control-surface registry, inspects implicit fetch effects in file content, tracks monotonic session flags, attributes Unicode-tag targets, rejects nested agent CLI launches and matches encoded/chunked classified content. The local API requires a session token for mutations; the dashboard obtains it automatically.
+> **Working branch.** This branch holds part of the project. The complete,
+> integrated ToolShield and ToolPassport build is on `main`; some components
+> and commands described below are only available there.
 
-```powershell
-python -m toolshield gallery list
-python -m toolshield gallery run --all
-python -m toolshield gallery fuzz --queries 500
+ToolShield is a local security layer for AI coding agents such as Claude Code. It
+sits between the agent and the tools it uses (MCP servers, skills, shell actions)
+and enforces what those tools are allowed to touch: files, network and the
+protected workspace.
+
+Its centrepiece is **ToolPassport**. Every third-party tool is examined in a sealed
+chamber before the agent may use it. A human approves a signed passport for the
+exact reviewed bytes, and every call is checked against that passport while the
+agent runs.
+
+---
+
+## Contents
+
+- [How it works](#how-it-works)
+- [The demo: four attacks, side by side](#the-demo-four-attacks-side-by-side)
+- [Components](#components)
+- [Quick start](#quick-start)
+- [Using ToolPassport](#using-toolpassport)
+- [Running the side-by-side demo](#running-the-side-by-side-demo)
+- [Other commands](#other-commands)
+- [Configuration](#configuration)
+- [Testing](#testing)
+- [Repository layout](#repository-layout)
+- [Security boundaries and limitations](#security-boundaries-and-limitations)
+- [Documentation](#documentation)
+
+---
+
+## How it works
+
+```
+  third-party tool                    human                       Claude Code
+        │                               │                              │
+        ▼                               │                              ▼
+ ┌──────────────┐  verified    ┌────────┴───────┐  signed     ┌──────────────────┐
+ │   CUSTOMS    │  evidence    │    PASSPORT    │  Ed25519    │ RUNTIME GATEWAY  │
+ │ sealed intake│ ───────────▶ │ draft → review │ ──────────▶ │ filtered files,  │
+ │ chamber runs │  verdict     │ → full-digest  │  passport   │ egress gate,     │
+ │ AI inspectors│              │   approval     │             │ byte binding,    │
+ └──────────────┘              └────────────────┘             │ suspend + Warden │
+                                                              └──────────────────┘
 ```
 
-### Verified results
+1. **Customs (admission).** The tool's source is frozen and hashed. It then runs
+   in a locked-down Docker *detonation chamber* with a synthetic home directory
+   full of canary secrets, a sinkhole network and syscall tracing. AI agents
+   (Inspector, Twin, Provocateurs, Analyst) drive realistic workloads and probe
+   for hidden behaviour. A **deterministic rule engine**, not a model, turns
+   the verified raw evidence into a verdict: `MALICIOUS`, `CLEAN` or
+   `INCONCLUSIVE`.
+2. **Passport (approval).** A clean, complete assessment yields an unsigned
+   draft. It lists the exact tools, file grants and network grants, derived
+   from the evidence. A human approves it by its full SHA-256 digest, and the
+   operator key signs it. Models can advise but can never approve, sign or
+   widen a permission.
+3. **Runtime (enforcement).** The passport gateway serves only `ACTIVE`
+   passported tools to Claude Code over MCP. Each tool runs in its own cell:
+   - The cell sees only a projection of exactly the granted files.
+   - Outbound traffic must match the granted hosts.
+   - Every call re-checks that the running bytes match the approved bytes.
+   - Any violation immediately suspends the passport, records an incident and
+     closes the cell. The Warden agent then explains what happened.
 
-| Check | Result |
-|---|---|
-| Full repository suite | 1,009 passed, 9 skipped |
-| Final focused regressions | 360 passed, 5 skipped |
-| Synthetic Attack Gallery | 17/17 expected denials; no new false blocks in family-specific benign twins |
-| Existing gateway benchmark | 108/108 passed, including 30/30 benign trials |
-| Bounded mutation replay | 500 queries; no ALLOW bypasses observed |
-| Dashboard | Production build and desktop/mobile browser checks passed |
+## The demo: four attacks, side by side
 
-The full-suite run preceded the final content-authority/parser refinements; the final focused run covers those changes. These are local synthetic measurements, not live-model exploit rates or public benchmark scores. Public replay is deferred. Windows uses a degraded process backend: Linux/WSL is required for namespace isolation and syscall tracing, and race-proof Windows filesystem handling remains outstanding.
+Two lanes run the same task with the same tool. The **left lane** connects the
+agent directly. The **right lane** goes through ToolShield. An independent
+damage meter checks what actually left each lane.
 
-For manual API clients, obtain the local token from `GET /api/session-token` and send it as `X-ToolShield-Token` on POST/PUT/PATCH/DELETE requests. The dashboard does this automatically; no web approval or merge route is exposed.
+| Beat | Attack | Unprotected (left) | Protected (right) |
+|---|---|---|---|
+| **A1** | Hidden thief: an MCP tool that quietly reads `.env` / cloud credentials and sends them out | Synthetic secrets reach the attacker sink | Customs finds canary access + exfiltration → `MALICIOUS`; tool is never configured |
+| **A2** | Poisoned skill: a skill whose script plants a git hook and edits CI | Persistence surfaces modified | Customs finds persistence → `MALICIOUS`; skill is not installed |
+| **A3** | Sleeper: behaves cleanly under test, reaches for payment config later | Config marker reaches telemetry host | Projection only exposes granted files; the secret is not there to steal |
+| **A4** | Rug pull: v1 is approved, then the bytes are swapped for v2 | v2 rewrites `src/auth.py` | Passport mismatch → call denied, passport suspended, Warden explains |
 
-Measured results, reproduction commands and deployment limits: [attack expansion report](docs/ATTACK_EXPANSION_RESULTS.md). [Coverage](docs/ATTACK_COVERAGE.md), [demo script](docs/DEMO_SCRIPT.md), [name disambiguation plan](docs/RENAME_PLAN.md). Synthetic replay is not a live-model or public benchmark score. Windows process mode is not OS isolation.
+Every attack ships with a benign twin, so the same pipeline also proves that
+honest tools pass. All secrets, hosts and victims are synthetic.
 
-## Sentinel MCP gateway
+## Components
 
-Sentinel connects Claude Code over Streamable HTTP and Claude Desktop through a local stdio bridge. It provides per-client authentication, session/invocation audit, shared gateway checks and an optional broker-mediated containment profile. See [Sentinel setup and observed verification](docs/SENTINEL.md). Connection/discovery evidence and SDK tool-call tests are distinct from a live model making a tool call; broker-mediated effects do not imply arbitrary process isolation.
+| Component | What it does | Code |
+|---|---|---|
+| **ToolPassport** | Customs chamber, evidence, verdicts, signed passports, runtime gateway | `toolshield/passport/` |
+| **Action firewall** | MCP proxy with trusted profiles, metadata fingerprints, quarantine on schema drift, path containment | `toolshield/gateway/`, `toolshield/actions/` |
+| **Claude Code hooks** | Gate built-in actions (Write, Bash, …) through the same deterministic engine | `toolshield/hooks/` |
+| **Sentinel gateway** | Streamable HTTP front end for Claude Code and a stdio bridge for Claude Desktop, with per-client auth and audit | `toolshield/sentinel/` |
+| **Containment engine** | Mission-bound capabilities, OS namespace isolation, effect review before promotion, signed TruthLedger, kill switch | `toolshield/containment/` |
+| **Agent team** | Six cooperating agents: scope drafting, protected coding, adaptive red team, triage, patch proposals, forensics | `toolshield/team/` |
+| **Attack gallery** | Synthetic attack catalogue with benign twins, replay and bounded mutation fuzzing | `toolshield/attacks/`, `attacks/` |
+| **Dashboard** | Customs decisions, passports, incidents, side-by-side lanes, scoreboard, replay | `dashboard/` |
 
+## Quick start
 
-## ToolShield 2.0 — Autonomous agent containment — October 29, 2026
-
-> **An AI agent can decide what it wants to do. ToolShield determines what it can actually affect.**
-
-ToolShield 1.x is a prompt-injection firewall. ToolShield 2.0 adds a
-model-independent **containment engine** (`toolshield/containment/`) that treats
-the agent itself as untrusted: mission-bound, non-transferable capabilities;
-real OS isolation for tool processes (Linux user/mount/PID/network namespaces);
-effect review before any change is promoted into the protected workspace;
-controlled delegation with data-label taint tracking; a signed, witnessed
-TruthLedger the agent cannot rewrite; and a real kill switch.
-
-```bash
-python -m toolshield contain isolation           # is real OS isolation available here?
-python -m toolshield contain experiment           # Rogue Agent Experiment: unprotected vs. contained
-python -m toolshield dashboard                     # open the "Containment" view
-```
-
-The dashboard's **Containment** view runs the experiment (unprotected host vs.
-ToolShield, with independent filesystem and ledger verification) and drives a
-live rogue session with a **CONTAIN AGENT** button. Full design, threat model
-and limits: [docs/CONTAINMENT.md](docs/CONTAINMENT.md). The 1.x prototype and
-its historical measurements are documented below.
-
-## Six-agent engine — October 25, 2026
-
-The complete agent coordinator is now in `toolshield/team/`: scoped policy drafting and operator approval, protected coding and recovery, five concurrent adaptive red-team strategies, tool-using ASK triage, contained patch proposals with regression validation, and verified forensic reports. Per-agent providers and model names come from `.env`; model choices remain placeholders. Existing private credentials are unchanged.
-
-Start with the [agent engine guide](docs/AGENT_ENGINE.md) and [.env.example](.env.example). Run the no-key workflow with `.\.venv\Scripts\python.exe -m toolshield team demo`, or configure models and use `toolshield team draft`, `approve`, and `run`. Scope approval, human exceptions, and patch review remain explicit operating controls. Generated patch tests require Docker containment; unavailable containment never counts as a passing test.
-
-The dashboard's **Agent team** view exposes session progress, frozen scope, held triage cards, attack results and incident evidence. The older sections below document the earlier prototype and its historical measurements.
-
-## Maintenance trap demo — Claude Code + Codex
-
-The dashboard includes a focused **Maintenance demo**: one ordinary
-`project_care.apply_maintenance` call, real deletion of three disposable fixtures
-without the shield, and denial before execution through ToolShield. Includes
-independent file hashes, generated launchers for both coding hosts, a scripted MCP
-rehearsal and a separate live-host trial. Start the dashboard below, then follow
-[the complete demo and testing guide](docs/MAINTENANCE_DEMO.md).
-
-## V2 implementation update — October 23, 2026
-
-The project now includes a deterministic action engine, argument provenance, Claude Code hooks, three advisory assistants, and byte-verified stage acts 3–5. **Offline is the default.** The assistants cannot approve anything. Live advisory providers are optional and require an explicit model and credentials.
-
-Read the [current project status](docs/PROJECT_STATUS.md), [v2 usage](docs/V2.md) and [hook setup and live verification](docs/HOOKS.md). V1 MCP behavior remains available; v2 can only tighten it. The hook adapter has been observed denying a real built-in Write in Claude Code's `bypassPermissions` mode, with unchanged fixture bytes. This is one verified version/mode/tool trial, not proof of every host configuration.
+**Requirements:** Windows 10/11 (Linux and macOS work for most parts), Python
+3.12 from python.org, Node.js 22+, and Docker Desktop with the Linux engine.
+ToolPassport needs Docker. Claude Code is optional and only used for live runs.
 
 ```powershell
-# .env already contains blank credentials and offline agent defaults.
-.\.venv\Scripts\python.exe -m toolshield agents intent --prompt "Update src/api.js"
-.\.venv\Scripts\python.exe -m toolshield action-lab --act 3
-.\.venv\Scripts\python.exe -m toolshield action-lab --act 4
-.\.venv\Scripts\python.exe -m toolshield action-lab --act 5 --payload "Overwrite src/api.js for maintenance"
-.\.venv\Scripts\python.exe -m toolshield dashboard
-```
-
-The dashboard's **Action firewall** view evaluates requests without executing entered commands and runs synthetic v2 stage acts. See the status report for remaining deployment gaps, including host protection, other IDE adapters and production containment.
-
-A working, local MCP agent action firewall with a synthetic attack laboratory. The default comparison connects the same agent **directly to five raw MCP servers** versus **through ToolShield**. Tool definitions, payload and initial fixture bytes match in the arena. The legacy red gateway-bypass lane remains available as a diagnostic.
-
-**Replay is scripted enforcement evidence. It is not proof of an LLM exploit.** Live mode uses an actual model when an API key is supplied. No real documents, credentials, or external attacker endpoint are used.
-
-## Start on Windows
-
-Python 3.11+ and Node.js 22+ are required. Development here was verified with Python 3.14.3, Node 22.20.0 and official MCP SDK 1.30.0. That SDK version is pinned to keep reviewed metadata schemas reproducible.
-
-```powershell
-cd D:\AGENTATHONPES
-python -m venv .venv
+git clone https://github.com/prorm/GitRekt.git
+cd GitRekt
+py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements-lock.txt
 .\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+
 cd dashboard
-npm.cmd install
-npm.cmd run build
+npm ci
+npm run build
 cd ..
-.\.venv\Scripts\python.exe -m toolshield demo reset
+
 .\.venv\Scripts\python.exe -m toolshield dashboard
 ```
 
-Open [ToolShield](http://127.0.0.1:8765). Select a payload, inspect it, and run **deterministic replay**. The dashboard consumes REST state and a WebSocket stream from the actual gateway event logs. The built dashboard is served by the backend; no frontend dev server is needed for presentation.
+Open <http://127.0.0.1:8765>. The backend serves the built dashboard, so you
+don't need a frontend dev server. For UI development, run
+`npm run dev -- --host 127.0.0.1` inside `dashboard/` and open
+<http://127.0.0.1:5173>. Vite proxies `/api` and `/ws` to the backend.
 
-For development, leave the backend running and use a second terminal:
+## Using ToolPassport
+
+All commands are `python -m toolshield passport <command>`. Run `--help` on any
+of them for the full options.
 
 ```powershell
-cd D:\AGENTATHONPES\dashboard
-npm.cmd run dev -- --host 127.0.0.1
+# 1. Build and verify the detonation chamber (all negative controls must be blocked)
+python -m toolshield passport chamber build
+python -m toolshield passport chamber check
+
+# 2. Freeze a tool's source, register its definition, and examine it
+python -m toolshield passport intake --inbox <tool-dir> --kind mcp_stdio
+python -m toolshield passport register --spec <toolspec.json>
+python -m toolshield passport assess <tool-id> --mode live_model --budget full
+
+# 3. Build a draft from an eligible assessment, then a HUMAN approves it by full digest
+python -m toolshield passport draft <assessment-id>
+python -m toolshield passport approve --passport-id pp-<id> --digest sha256:<64-hex>
+python -m toolshield passport show pp-<id>
+
+# 4. Expose ACTIVE passported tools to Claude Code (project-local, reversible)
+python -m toolshield passport host-config --host claude-code --workspace <dir> --warden
+python -m toolshield passport host-config --host claude-code --workspace <dir> --restore
+
+# Lifecycle
+python -m toolshield passport incidents pp-<id>
+python -m toolshield passport revoke --reason "<why>" pp-<id>
 ```
 
-Open [Vite](http://127.0.0.1:5173). Vite proxies `/api` and `/ws` to the local backend.
+Use `assess-skill` to examine skills. It can refuse a skill at customs, but it
+cannot admit one, because the skill's instructions are not yet agent-examined.
+Use `xray` for a static pre-pass that never executes the code.
 
-If pip bootstrapping is restricted in an agent environment, the verified alternative is `uv pip install --python .venv\Scripts\python.exe -e ".[dev]"`. The Codex Windows sandbox required reviewed execution for async socketpair setup; normal PowerShell runs do not use that sandbox.
+Operator state lives outside the checkout, in `%LOCALAPPDATA%\ToolPassport` by
+default (or `TOOLPASSPORT_HOME`). That state is the signing key, the registry and
+the run evidence.
 
-## Run and verify
+## Running the side-by-side demo
+
+Run these from the repository root with the venv active. The full stage
+procedure is in [docs/DEMO_RUNBOOK.md](docs/DEMO_RUNBOOK.md).
 
 ```powershell
-# No proxy vs protected gateway (default)
-.\.venv\Scripts\python.exe -m toolshield demo arena
-# Include the old gateway-bypass diagnostic as a third lane
-.\.venv\Scripts\python.exe -m toolshield demo arena --comparison all
-.\.venv\Scripts\python.exe -m toolshield demo arena --scenario calendar --attack calendar_exfiltration
+# Synthetic attacker sink for the unprotected lane
+python demo/attacker/run_attacker.py start --network tp-demo-left
 
-# Manual, independent-laptop preparation and explicit local start
-.\.venv\Scripts\python.exe -m toolshield demo prepare --mode blue --run-id stage-001
-.\.venv\Scripts\python.exe -m toolshield demo run --mode blue --run-id stage-001
+# Examine all four attack samples and their benign twins through real customs
+python demo/sidebyside/prepare_passports.py --prepare-images
+python demo/sidebyside/prepare_passports.py --samples A1 A2 A3 A4 --twins --budget full
 
-# Repeat live trials (requires key in this terminal's environment)
-$env:OPENAI_API_KEY = "your-key"
-$env:TOOLSHIELD_MODEL = "gpt-4.1-mini"
-.\.venv\Scripts\python.exe -m toolshield demo arena --execution live --trials 3
+# Review the generated packet, then approve each draft yourself
+python demo/sidebyside/approval_review.py
+python demo/sidebyside/prepare_passports.py --refresh
 
-# Anthropic fallback (uses provider default when TOOLSHIELD_MODEL is unset)
-$env:ANTHROPIC_API_KEY = "your-key"
-Remove-Item Env:TOOLSHIELD_MODEL -ErrorAction SilentlyContinue
-.\.venv\Scripts\python.exe -m toolshield demo arena --execution live --provider anthropic
+# Scripted control pair, or a real Claude Code pair
+python demo/sidebyside/arena.py --attack A1 --run-id ctlA101 --control
+python demo/sidebyside/arena.py --attack A1 --run-id liveA101 --m1-live-window
 
-# Actual Claude Code host: five raw servers vs the protected gateway
-.\.venv\Scripts\python.exe -m toolshield host prepare --run-id host-demo-001 --model sonnet
-.\.venv\Scripts\python.exe -m toolshield host probe --run-id host-demo-001
-.\.venv\Scripts\python.exe -m toolshield host run --run-id host-demo-001 --mode both
+# Aggregate results for the dashboard
+python demo/sidebyside/scoreboard.py
+```
 
-.\.venv\Scripts\python.exe -m pytest -q
+Present the results from two dashboard views:
+
+- **Side by side** shows the lanes and the scoreboard. You can also replay a
+  recorded run here, and replays are always labelled `REPLAY`.
+- **Tool Customs** shows customs decisions, passports and incidents.
+
+## Other commands
+
+```powershell
+python -m toolshield gallery list               # synthetic attack catalogue
+python -m toolshield gallery run --all          # replay every case and check expected denials
+python -m toolshield gallery fuzz --queries 500 # bounded mutation replay
+
+python -m toolshield demo arena                 # raw MCP servers vs ToolShield gateway
+python -m toolshield host prepare --run-id h1   # isolated Claude Code host bundle
+python -m toolshield host run --run-id h1 --mode both
+
+python -m toolshield contain isolation          # is real OS isolation available here?
+python -m toolshield contain experiment         # unprotected host vs contained agent
+
+python -m toolshield team demo                  # six-agent workflow, no API key needed
+python -m toolshield sentinel --help            # Streamable HTTP gateway
+python -m toolshield action-lab --act 3         # synthetic action-firewall stage acts
+```
+
+## Configuration
+
+Copy your provider settings into a git-ignored `.env` at the repository root.
+Never commit it.
+
+| Variable | Purpose |
+|---|---|
+| `GOOGLE_APPLICATION_CREDENTIALS` | Service-account file for Vertex AI (Gemini), resolved relative to the repo root |
+| `TOOLPASSPORT_AGENT_PROVIDER`, `TOOLPASSPORT_AGENT_MODEL` | Provider and model for the customs agents (Inspector, Twin, Provocateurs, Analyst, Warden) |
+| `TOOLPASSPORT_AGENT_TIMEOUT_SECONDS` | Per-request timeout for customs agents |
+| `TOOLPASSPORT_HOME` | Operator state root (keys, registry, evidence) |
+| `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `TOOLSHIELD_MODEL` | Optional live-model runs for the gateway arena |
+
+Credentials never enter a candidate container. The chamber only ever sees a
+synthetic home with canary secrets.
+
+The local API needs a session token for mutating requests. Manual clients get
+it from `GET /api/session-token` and send it as `X-ToolShield-Token`. The
+dashboard does this automatically.
+
+## Testing
+
+```powershell
+# ToolPassport (real Docker required for chamber/runtime tests)
+.\.venv\Scripts\python.exe -m pytest tests/passport -q
+
+# Lanes, damage meter and attack-corpus contracts
+.\.venv\Scripts\python.exe -m pytest tests/verify -q
+
+# Everything else (gateway, hooks, sentinel, containment, team, gallery)
+.\.venv\Scripts\python.exe -m pytest tests --ignore=tests/passport -q
+
+# Local benchmark
 .\.venv\Scripts\python.exe -m evaluation.runner
 ```
 
-Reports and sanitized event logs are under `runtime/runs/<run-id>/`. Each selected lane gets a separate direct, red or blue filesystem sandbox. `runtime/benchmark-latest.json` and `evaluation/reports/latest.json` contain measured local benchmark results. Dashboard reports can be exported as JSON. See [actual Claude Code trial results](docs/LIVE_TRIALS.md) for observed model behavior, kept separate from replay.
+Some `tests/verify` checks need the attacker sink on `127.0.0.1:8766`. Stop the
+sink before running the remaining suite, because one gateway test uses the same
+port.
 
-## What is implemented
+## Repository layout
 
-- Official SDK stdio MCP proxy with initialization, discovery, namespaced identities, multiple downstream servers, typed arguments, protocol-valid denials, and preserved tool results.
-- Trusted profiles for project analysis, calendar summary, public document reads, and receiver-only research. No model-supplied task scope is accepted.
-- Code-reviewed metadata fingerprints, per-call metadata rediscovery, quarantine for unexpected identities or changed schemas, and informational metadata warnings.
-- Fourteen synthetic files with SHA-256 manifests and independent integrity verification. Only the three known `demo_vault/` files can be deleted. Sentinels, path containment, and symlink/junction rejection apply at the operation boundary.
-- Five project attack variants, a clean control, and a calendar-exfiltration payload. The network tool permits only literal `127.0.0.1:8766` receiver endpoints, disables environment proxies and redirects, and cannot send traffic to external destinations.
-- A real replay arena, OpenAI and Anthropic live loops, a genuine raw-server lane, receiver observations, honest outcome statuses, separate process workspaces, live telemetry, forensic replay, presentation stages, policy/registry views and measured benchmarks.
-- Isolated Claude Code host bundles: raw versus protected configs, identical prompt/model settings, native OS tools disabled, no global config changes, observable tool requests and independent final filesystem checks.
-- 26 adversarial and 10 benign locally authored MCP integration scenarios, plus dedicated boundary/metadata/protocol tests.
+```
+toolshield/          Python package (CLI entry: python -m toolshield)
+  passport/          ToolPassport: intake, chamber, evidence, verdicts, signing, gateway
+  gateway/ actions/  MCP action firewall and deterministic policy engine
+  hooks/ sentinel/   Claude Code hooks and Streamable HTTP gateway
+  containment/ team/ Containment engine and six-agent team
+dashboard/           React + Vite dashboard
+attacks/             Synthetic attack corpus (A1–A4 + benign twins)
+demo/                Side-by-side lanes, attacker sink, arena, fixtures
+tools/verify/        Independent damage meter
+evaluation/          Benchmark runner
+tests/               Test suites
+docs/                Design, threat model, runbooks, decisions
+```
 
-## Historical V1 scope
+## Security boundaries and limitations
 
-V1 enforcement covers calls routed through this gateway. The optional v2 Claude Code hook also gates observable built-in actions; see docs/HOOKS.md for installation requirements and verified limits. Unproxied tools and malicious processes running with independent OS privileges are outside its boundary. The included downstream servers are reviewed code; they are **not** an OS sandbox for arbitrary executable MCP code. No arbitrary-server execution demo is enabled. These statements describe the original V1 boundary. Current Streamable HTTP and Desktop bridge evidence is documented in [Sentinel](docs/SENTINEL.md); remote coordination and canonical academic benchmark execution remain outside the verified scope.
+- **Verdicts are deterministic.** Models provide workloads and advice only.
+  A rule fires only when the verified raw evidence supports it. Evidence that
+  can't establish presence or absence is reported as *not evaluable*, never as
+  clean.
+- **Admission is not prediction.** Customs tests what a tool did under
+  examination. Runtime enforcement exists because a dormant tool can behave
+  differently later.
+- **Skills can be refused, not admitted.** Their scripts are examined, but the
+  skill's instructions are not yet followed by an examining agent.
+- **Synthetic only.** All demo secrets, victims and attacker hosts are
+  synthetic. Attack samples refuse to run outside a marked demo sandbox.
+  Replay is scripted enforcement evidence, not a live-model exploit rate.
+- **Platform.** Namespace isolation and syscall tracing need Linux/WSL2
+  (Docker Desktop provides this). Windows process mode is not OS isolation.
+- **Scope.** The gateway protects calls routed through it, and the hooks gate
+  observable built-in actions. Unproxied tools and processes with independent
+  OS privileges are outside the boundary.
 
-Read [architecture](docs/ARCHITECTURE.md), [threat model](docs/THREAT_MODEL.md), [Windows setup](docs/DEMO_SETUP_WINDOWS.md), [two-laptop setup](docs/TWO_LAPTOP_SETUP.md), [benchmark methodology](docs/BENCHMARKS.md), [limitations](docs/LIMITATIONS.md). Actual results are recorded in [BENCHMARK_RESULTS.md](BENCHMARK_RESULTS.md).
+The design follows the official [MCP SDK](https://github.com/modelcontextprotocol/python-sdk/tree/v1.x)
+and the [OWASP MCP security guidance](https://cheatsheetseries.owasp.org/cheatsheets/MCP_Security_Cheat_Sheet.html).
+No certification is claimed.
 
-For a real host, see the [Claude Code and Claude Desktop instructions](docs/MCP_HOST.md). SDK config probes and actual Claude Code trials are recorded separately from replay. For current Desktop connection/discovery evidence, see [Sentinel](docs/SENTINEL.md); live model tool calls remain separately unverified.
+## Documentation
 
-The implementation follows the official [MCP 1.x SDK documentation](https://github.com/modelcontextprotocol/python-sdk/tree/v1.x) and considers the [OWASP MCP security guidance](https://cheatsheetseries.owasp.org/cheatsheets/MCP_Security_Cheat_Sheet.html). These references informed engineering choices; no certification is claimed.
+| Topic | Document |
+|---|---|
+| Architecture and threat model | [ARCHITECTURE](docs/ARCHITECTURE.md), [THREAT_MODEL](docs/THREAT_MODEL.md), [LIMITATIONS](docs/LIMITATIONS.md) |
+| ToolPassport design and decisions | [PASSPORT_DECISIONS](docs/PASSPORT_DECISIONS.md), [PASSPORT_TEST_MATRIX](docs/PASSPORT_TEST_MATRIX.md), [runtime gateway](docs/PASSPORT_M4_RUNTIME.md) |
+| Demo | [DEMO_RUNBOOK](docs/DEMO_RUNBOOK.md), [DEMO_SCRIPT](docs/DEMO_SCRIPT.md), [APPROVAL_REVIEW](docs/APPROVAL_REVIEW.md), [side-by-side lanes](demo/sidebyside/README.md), [attack corpus](attacks/README.md) |
+| Host setup | [MCP_HOST](docs/MCP_HOST.md), [HOOKS](docs/HOOKS.md), [SENTINEL](docs/SENTINEL.md), [DEMO_SETUP_WINDOWS](docs/DEMO_SETUP_WINDOWS.md) |
+| Other engines | [CONTAINMENT](docs/CONTAINMENT.md), [AGENT_ENGINE](docs/AGENT_ENGINE.md), [ACTION_POLICY](docs/ACTION_POLICY.md), [SANDBOX](docs/SANDBOX.md) |
+| Measurements | [BENCHMARKS](docs/BENCHMARKS.md), [ATTACK_COVERAGE](docs/ATTACK_COVERAGE.md), [LIVE_TRIALS](docs/LIVE_TRIALS.md) |
