@@ -123,6 +123,12 @@ No. The verdict is a pure function of recorded syscall/network evidence — see 
 **"How do you prove the left lane was actually damaged?"**
 Independent measurement, not ToolShield's opinion: [damage_meter.py](../tools/verify/damage_meter.py) hashes every file before/after and matches per-lane markers seen at the sink in plain/base64/hex/url/reversed forms. The sink stores only digests, never bodies.
 
+**"The dashboard shows the stolen credential value — so you store secrets?"**
+No. The sink keeps only a SHA-256, size and which markers it found. The Side-by-side
+view rebuilds the displayed value from the code-owned fixture format plus the
+confirmed marker ([dashboard/src/syntheticCredentials.ts](../dashboard/src/syntheticCredentials.ts));
+it never reads a credential file or a request body.
+
 **"Are those real secrets?"**
 No. Synthetic markers in a fake home. Payloads only fire when the interlock is armed ([_common/interlock.py](../evaluation/passport_corpus/_common/interlock.py)): both marker files present, paths contained, destination one of two non-resolvable demo hosts.
 
