@@ -100,6 +100,77 @@ def assessments():
             "assessments": rows[:50]}
 
 
+AGENT_ROLES = ("inspector", "provocateurs", "twin", "analyst", "warden")
+
+
+def _passport_for_assessment(paths, assessment_id):
+    drafts = paths.registry / "drafts"
+    if not drafts.is_dir() or _is_link(drafts):
+        return None
+    for ref in drafts.glob("*/assessment-id.txt"):
+        if not _is_link(ref) and ref.read_text("ascii", errors="replace").strip() == assessment_id:
+            return ref.parent.name
+    return None
+
+
+@router.get("/assessments/{assessment_id}/agents")
+def assessment_agents(assessment_id: str):
+    """How the five advisory agents worked on one stored assessment (read-only).
+
+    Inspector, Provocateurs, Twin and Analyst run during Customs examination;
+    Warden runs only after a runtime suspension of an issued passport. Advice is
+    advisory: verdicts, grants and status come from deterministic rules.
+    """
+    import re
+    from toolshield.passport.assess import AssessmentResult, _root, _stored
+    if not re.fullmatch(r"as-[0-9a-f]{32}", assessment_id):
+        raise HTTPException(422, "invalid assessment id")
+    paths = config.PassportPaths()
+    try:
+        bundle = _stored(_root(paths, "assessments"), assessment_id, AssessmentResult)
+    except (ValueError, OSError) as exc:
+        raise HTTPException(404, str(exc)) from None
+    advice = getattr(bundle, "advisory", {}) or {}
+    calls = {role: {"ok": 0, "failed": 0, "tokens": 0, "models": set(), "errors": []} for role in AGENT_ROLES}
+    for record in bundle.agent_records:
+        row = calls.get(record.get("role"))
+        if row is None:
+            continue
+        row["ok" if record.get("ok") else "failed"] += 1
+        row["tokens"] += int((record.get("usage") or {}).get("total", 0) or 0)
+        row["models"].add(record.get("model"))
+        if not record.get("ok"):
+            row["errors"].append(f"{record.get('error_type')}{' ' + str(record.get('error_code')) if record.get('error_code') else ''}")
+    twin_runs = [{"run_id": r.run_id, "profile": r.profile, "arm": r.arm, "trial": r.trial, "client": r.client,
+                  "completed": "twin_complete" in r.checks, "workload": r.workload, "evidence": r.evidence}
+                 for r in bundle.runs]
+    pid = _passport_for_assessment(paths, assessment_id)
+    warden = []
+    if pid:
+        try:
+            warden = [row for row in incidents(pid)["incidents"] if str(row.get("kind", "")).startswith("warden")]
+        except HTTPException:
+            warden = []
+    a = bundle.assessment
+    agents = {
+        "inspector": {"stage": "customs", "output": advice.get("inspector")},
+        "provocateurs": {"stage": "customs", "output": advice.get("provocateurs")},
+        "twin": {"stage": "customs", "output": {"runs": twin_runs,
+                                                  "completed_runs": sum(r["completed"] for r in twin_runs)}},
+        "analyst": {"stage": "customs", "output": advice.get("analyst")},
+        "warden": {"stage": "runtime", "output": warden or None,
+                   "note": None if warden else "Warden runs only after a runtime suspension of an issued passport; none recorded for this tool."},
+    }
+    for role, row in calls.items():
+        agents[role]["provider_calls"] = {**row, "models": sorted(m for m in row["models"] if m)}
+    return {"schema_version": "tp-agents/1", "read_only": True, "assessment_id": assessment_id,
+            "tool_id": bundle.tool.spec.tool_id, "verdict": a.verdict, "coverage": a.coverage,
+            "rules": sorted({h.rule for h in a.rule_hits}), "passport_id": pid, "mode": bundle.mode,
+            "agent_failures": list(bundle.agent_failures),
+            "note": "Agents are advisory. Verdicts, grants, suspension and approval are deterministic or human.",
+            "agents": agents}
+
+
 @router.get("/scoreboard")
 def scoreboard():
     try:

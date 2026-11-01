@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { apiFetch } from './apiFetch';
+import { AgentsPanel, assessmentIdFrom } from './AgentsPanel';
 
 type Verifier = { schema_version: string; secrets_stolen: { marker: string; encoding: string; host: string }[];
   files_changed_outside_task: unknown[]; persistence_surfaces_touched: unknown[];
   protected_hashes_intact: { count: number; total: number }; task_allowed_paths: string[] };
 type Status = { execution_mode?: string; state?: string; task_completed?: boolean | null;
-  customs?: { verdict: string; rules: string[] } | null; passport_status?: string | null };
+  customs?: { verdict: string; rules: string[]; source?: string } | null; passport_status?: string | null };
 type Lane = { status: Status | null; verifier: Verifier | null };
 type Lanes = { lanes: { left: Lane; right: Lane }; complete: boolean };
 type Replay = { label: 'REPLAY'; live: false; events: unknown[] };
@@ -29,6 +30,7 @@ function Damage({ title, lane }: { title: string; lane?: Lane }) {
   return <section className="panel" style={{ padding: 20, minWidth: 0 }}><h3>{title}</h3>
     <p>{status?.execution_mode || 'Execution mode not recorded'} · {status?.state || 'Waiting for evidence'}</p>
     {status?.customs && <p><strong>Customs refused:</strong> {status.customs.verdict} ({status.customs.rules.join(', ')}). Tool not installed.</p>}
+    {assessmentIdFrom(status?.customs?.source) && <details open><summary>Why Customs refused it: the 5 agents</summary><AgentsPanel assessmentId={assessmentIdFrom(status?.customs?.source)!}/></details>}
     {status?.passport_status && <p>Passport status after run: <strong>{status.passport_status}</strong></p>}
     <p>{taskLabel(status?.task_completed)}</p>
     {!report ? <p>No independent verifier report: damage unknown (not zero).</p> : <>

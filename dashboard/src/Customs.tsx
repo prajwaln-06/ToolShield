@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { apiFetch } from './apiFetch';
+import { AgentsPanel } from './AgentsPanel';
 
 type Entry = { passport_id: string; status: string; admission_class: string; expires_at: string; reason: string };
 type Detail = { subject: Record<string, string>; file_grants: { path: string; ops: string[] }[];
@@ -72,7 +73,8 @@ export function Customs() {
         <td><strong>{d.verdict}</strong></td><td>{d.coverage}{d.gap_count ? ` (${d.gap_count} gaps)` : ''}</td>
         <td>{d.rule_hits.length ? d.rule_hits.map(h => `${h.rule} (${h.severity})`).join(', ') : 'none'}
           {d.agent_failures.length > 0 && <><br/><small>Examination stopped: {d.agent_failures.join(', ')}</small></>}
-          {d.analyst_advice?.summary && <details><summary>Analyst advice (advisory)</summary><p>{d.analyst_advice.summary}</p></details>}</td>
+          {d.analyst_advice?.summary && <details><summary>Analyst advice (advisory)</summary><p>{d.analyst_advice.summary}</p></details>}
+          {d.kind === 'mcp_stdio' && d.mode === 'live_model' && <details><summary>How the 5 agents worked</summary><AgentsPanel assessmentId={d.assessment_id}/></details>}</td>
         <td>{d.mode} · {d.runs}</td><td>{d.eligible_for_draft ? 'Yes (human approval required)' : 'No'}</td></tr>)}</tbody>
     </table></div>}
     <h3 style={{ marginTop: 24 }}>Passports</h3>
