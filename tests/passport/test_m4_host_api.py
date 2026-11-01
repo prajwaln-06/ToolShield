@@ -87,3 +87,16 @@ def test_customs_assessments_incidents_and_scoreboard_are_read_only(tmp_path, mo
         assert client.get("/api/passport/..%2Fsecret/incidents").status_code in (404, 422)
         for route in ("/api/passport/assessments", "/api/passport/scoreboard", "/api/passport/pp-0000000000000001/incidents"):
             assert client.post(route).status_code == 405
+
+
+def test_passport_index_links_its_assessment(tmp_path):
+    from toolshield.passport import api
+    from toolshield.passport.config import PassportPaths
+    paths = PassportPaths(home=tmp_path)
+    draft = paths.registry / "drafts" / "pp-0000000000000001"
+    draft.mkdir(parents=True)
+    (draft / "assessment-id.txt").write_text("as-" + "a" * 32)
+    assert api._assessment_for_passport(paths, "pp-0000000000000001") == "as-" + "a" * 32
+    assert api._assessment_for_passport(paths, "pp-0000000000000002") is None
+    (draft / "assessment-id.txt").write_text("../../etc/passwd")
+    assert api._assessment_for_passport(paths, "pp-0000000000000001") is None

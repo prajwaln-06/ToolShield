@@ -29,12 +29,27 @@ def _read(root: Path, relative: str):
     return json.loads(path.read_bytes())
 
 
+def _assessment_for_passport(paths, passport_id):
+    """The assessment a passport was drafted from (drafts/<pid>/assessment-id.txt), or None."""
+    import re
+    try:
+        ref = paths.registry / "drafts" / config.safe_run_id(passport_id) / "assessment-id.txt"
+        if _is_link(ref.parent) or _is_link(ref) or not ref.is_file():
+            return None
+        value = ref.read_text("ascii", errors="replace").strip()
+    except (ValueError, OSError):
+        return None
+    return value if re.fullmatch(r"as-[0-9a-f]{32}", value) else None
+
+
 @router.get("")
 def index():
     reg = Registry()
+    paths = config.PassportPaths()
     return {"schema_version": "tp-customs/1", "read_only": True, "passports": [
         {"passport_id": r.passport_id, "status": r.effective(), "admission_class": r.admission_class,
-         "expires_at": r.expires_at, "reason": r.reason} for r in reg.list()]}
+         "expires_at": r.expires_at, "reason": r.reason,
+         "assessment_id": _assessment_for_passport(paths, r.passport_id)} for r in reg.list()]}
 
 
 @router.get("/lanes/{run_id}")
